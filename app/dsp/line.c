@@ -136,6 +136,7 @@ static struct {
     uint32_t b_hits;                   /* its notes so far (the host's checks) */
     /* the riff: its cell, from its own dice (the music's stay as they were) */
     uint8_t rf_len, rf_off;            /* the cell's steps (3..8); where this phrase's step 0 falls in it (end to end) */
+    uint8_t rf_folk;                   /* ROCKET TIGER: this riff is Shchedryk's four notes */
     uint8_t rf_rp[8], rf_rj[8];        /* 0..99: the pedal while under Range's share; which jump (rf_note) */
     uint8_t rf_rd[8], rf_ra[8], rf_rr[8];   /* 0..99: down, an accent, a double (Range's shares) */
     uint8_t rf_lead;                   /* the step that jumps however low Range is (the cell no pedal alone) */
@@ -155,10 +156,12 @@ static struct {
 
 static const int8_t PHRYGIAN[7] = {0, 1, 3, 5, 7, 8, 10};
 
-static int ln_scale_note(int deg)      /* a degree (any whole number) of the Phrygian scale, in semitones */
+static int ln_scale_note(int deg)      /* a degree (any whole number) of the world's scale (ROCKET TIGER: the Ukrainian
+                                        * ones; else Phrygian), in semitones */
 {
+    const int8_t *sc = W[world].scale ? W[world].scale : PHRYGIAN;
     int o = deg >= 0 ? deg / 7 : -((6 - deg) / 7);
-    return o * 12 + PHRYGIAN[deg - o * 7];
+    return o * 12 + sc[deg - o * 7];
 }
 
 static int ln_range(const world_t *w)  /* how far the notes go up (Range: none .. twice the world's) */
@@ -274,7 +277,10 @@ static int ln_jump_note(const world_t *w, uint32_t rj, uint32_t rd, int shape)  
 }
 static int rf_note(const world_t *w, uint32_t i)   /* the riff's step i: the pedal, or a jump off it */
 {
+    static const int8_t SHCH[4] = {3, 2, 3, 0};   /* ROCKET TIGER: Shchedryk (Leontovych): B-flat A B-flat G in G minor */
     uint32_t k = rf_k(i);
+    if (ln.rf_folk)                    /* (an octave up in the second half of the phrase, now and then) */
+        return SHCH[k & 3u] + ((i >= LN_STEPS / 2u && ln.rf_shape[3] > 1) ? 12 : 0);
     return rf_ped(k) ? 0 : ln_jump_note(w, ln.rf_rj[k], ln.rf_rd[k], ln.rf_shape[i / 8u]);
 }
 static int ln_note(const world_t *w, uint32_t i)   /* step i's note under the top now: over it an octave down (or
@@ -373,6 +379,7 @@ static void rf_draw(void)              /* the riff anew: its cell, its rhythm, i
     ln.rf_shape[0] = 0;
     for (k = 1; k < 4u; k++)
         ln.rf_shape[k] = rf_shape_step();
+    ln.rf_folk = 0;
     for (k = 0; k < LN_STEPS; k++) {
         ln.rf_rh[k] = (uint8_t)(rf_rnd() % 100u);
         ln.rf_hl[k] = (uint8_t)(rf_rnd() % 100u);
@@ -395,6 +402,25 @@ static void rf_mutate(void)            /* every 4 bars: the melody moves a step,
             rf_pitch(1u + rf_rnd() % (ln.rf_len - 1u));
             rf_find_lead();
         }
+}
+static void rf_folk_roll(void)         /* ROCKET TIGER: each phrase, in a folk world, maybe Shchedryk's cell (its four
+                                        * notes always on); out of it, a riff of its own again */
+{
+    static uint32_t fr = 0x5EDC1Bu;      /* (its own dice: the riff's and the music's stay as they were) */
+    uint32_t k, on;
+    fr ^= fr << 13, fr ^= fr >> 17, fr ^= fr << 5;
+    on = W[world].folk && fr % 100u < W[world].folk;
+    if (on == ln.rf_folk)
+        return;
+    if (!on) {
+        rf_draw();
+        return;
+    }
+    ln.rf_folk = 1;
+    ln.rf_len = 4;
+    ln.rf_off = 0;
+    for (k = 0; k < 4u; k++)
+        ln.rf_on[k] = 0;
 }
 static void ln_style_choose(uint32_t rb)   /* AUTO: this phrase the line or the riff. A drop: the riff by RIFF (50:
                                             * 65 of 100, 77 up all); after, SWAP's share of the phrases turn to the
@@ -721,7 +747,10 @@ static void ln_step(const world_t *w, uint32_t t, uint32_t bar, uint32_t rb, uin
         if (rb % 8u == 0u) {           /* a phrase: plays or rests, by the world's presence (more likely after a rest;
                                         * where it is half or more, surely as the intro ends) */
             float p = w->line + (ln.playing ? 0.0f : 0.3f * w->line);
+            rf_folk_roll();
             ln_style_choose(rb);
+            if (ln.rf_folk && ln.style == LS_AUTO)   /* ROCKET TIGER: Shchedryk's phrase is the riff's */
+                ln.auto_style = LS_RIFF;
             if (ln_riff())             /* (a riff: the main line, seldom resting) */
                 p = fm_maxf(p, 0.75f);
             ln.playing = bar >= 16u && ((bar < 24u && w->line >= 0.5f) || (float)(rnd() % 100u) < 100.0f * p);
