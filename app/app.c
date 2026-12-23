@@ -112,7 +112,7 @@ static settings_t set;
 #define SET_MIDI 2u                      /* v1.0's MIDI IN (GLOBAL's K4): MIDI in always on now; a save with it
                                           * still read */
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
-#define NTHEME 5                         /* THEME's (the screen's): NEON, ACID, INFRA, ICE, MONO */
+#define NTHEME 6                         /* THEME's (the screen's): UA, NEON, ACID, INFRA, ICE, MONO */
 static void theme_apply(void);
 static const char *theme_name(int t);
 
@@ -170,7 +170,7 @@ static void settings_defaults(void)
     set.world = 2;                       /* COLD SIGNAL */
     set.lights = 1;
     set.flags = 0;
-    set.theme = 0;                       /* NEON */
+    set.theme = 0;                       /* UA (ROCKET TIGER) */
     for (p = 0; p < P_NPARAMS; p++)
         set.par[p] = ps_param(p)->def;
     set.auto_len = 1;                    /* AUTO: 60 minutes, a random seed */
@@ -1255,6 +1255,7 @@ typedef struct {
     uint8_t pal;                         /* gfx.c PALETTES */
 } theme_t;
 static const theme_t THEME[NTHEME] = {
+    {"UA", 0, 2, 255, 100, 32, 100, 120, 0, 130, 2},   /* ROCKET TIGER: blue and yellow (spread 2: the two) */
     {"NEON", 0, 256, 255, 100, 32, 100, 100, 0, 130, 1},
     {"ACID", 330, 145, 255, 260, 8, 150, 120, 70, 190, 0},
     {"INFRA", 1490, 100, 255, 120, 16, 100, 200, 0, 110, 3},
@@ -1269,14 +1270,19 @@ static uint16_t hsv(int32_t h, int32_t sat, int32_t v) { return hsv_lift(h, sat,
 
 /* hsv, and if the colour is darker than lo (luma 0..255: blue and violet are, at full value) mixed toward white until
  * it is not: text in any hue stays legible on black */
+static uint8_t hsv_raw;                  /* ROCKET TIGER: the logo's colours as they are, no THEME */
 static uint16_t hsv_lift(int32_t h, int32_t sat, int32_t v, int32_t lo)
 {
-    const theme_t *th = &THEME[set.theme % NTHEME];
+    const theme_t *th = &THEME[hsv_raw ? 1 : set.theme % NTHEME];
     int32_t f, p, q, t, r, g, b;
     h %= HUE_FULL;
     if (h < 0)
         h += HUE_FULL;
-    if (th->spread < 256) {              /* THEME: folded round its hue (the fold's phase: the parts far apart) */
+    if (th->spread == 2) {               /* UA: each hue to blue or to yellow (its half of the circle), shaded a little */
+        int32_t x = (h + 408) % HUE_FULL;
+        x = x > HUE_FULL / 2 ? x - HUE_FULL / 2 : HUE_FULL / 2 - x;   /* 0..768 */
+        h = x < 384 ? 930 + x / 5 : 200 + (x - 384) / 8;
+    } else if (th->spread < 256) {       /* THEME: folded round its hue (the fold's phase: the parts far apart) */
         int32_t x = (h + 408) % HUE_FULL;
         x = x > HUE_FULL / 2 ? x - HUE_FULL / 2 : HUE_FULL / 2 - x;   /* 0..768, no seam */
         h = (th->center + (x - HUE_FULL / 4) * th->spread / 256 + HUE_FULL) % HUE_FULL;
@@ -1786,17 +1792,20 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
     static const int32_t PART[3] = {0, 104, 240};
     static uint16_t lut[256];
     int32_t pt, y, x;
+    hsv_raw = 1;
     if (layers & LOGO_FACE) {                /* the face's colours now: a band's hue, less the flow; its levels */
         uint32_t e16 = ms * ps_bpm() * 4u, n = e16 / 60000u;   /* (sixteenths gone by, and how far into this one) */
         float f = (float)(e16 % 60000u) / 60000.0f, e = 1.0f - (1.0f - f) * (1.0f - f) * (1.0f - f);
         int32_t flow = (int32_t)(((float)(n % FACE_TURN) + e) * (float)HUE_FULL / (float)FACE_TURN);
         int32_t dim = layers & LOGO_CHARS ? 13 : 17, b, l;
+        static const int16_t UA_HUE[3] = {0, 232, 968};   /* ROCKET TIGER: the embroidery's red, yellow, blue */
+        uint32_t step = (uint32_t)(flow * FACE_TURN / HUE_FULL);   /* (the colours step outward a band a sixteenth) */
         for (b = 0; b < 16; b++)
             for (l = 0; l < 16; l++)
                 lut[b << 4 | l] = !l ? RGB(0, 0, 0)
-                                : b == 15 ? hsv(HUE_GOLD, 200, l * 17)   /* (the eyes: never dimmed) */
-                                : b == 14 ? hsv(0, 0, l * dim)
-                                : hsv(HUE_MAGENTA + b * HUE_FULL / FACE_TURN - flow, 225, l * dim);
+                                : b == 15 ? hsv(HUE_GOLD, 200, l * 17)   /* (the gold: never dimmed) */
+                                : b == 14 ? hsv(0, 235, l * (dim + 2))   /* (the star's outline: red) */
+                                : hsv(UA_HUE[((uint32_t)b + FACE_TURN * 3u - step % (FACE_TURN * 3u)) % 3u], 225, l * dim);
     }
     for (pt = 0; pt < 2; pt++) {
         int32_t y0 = PART[pt], h = PART[pt + 1] - y0;
@@ -1831,24 +1840,24 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
                     continue;
                 if (c2 * LOGO_PX + dy != row) {   /* a row's hue */
                     row = c2 * LOGO_PX + dy;
-                    col = hsv(HUE_MAGENTA - (int32_t)row * (HUE_MAGENTA - HUE_ACID) / (2 * LOGO_PX), 230, 255);
+                    col = c2 ? hsv(208 + (int32_t)dy / 6, 255, 255)   /* ROCKET TIGER: ТИ blue over ГР yellow */
+                             : hsv_lift(HUE_BLUE - 30 + (int32_t)dy / 4, 235, 255, 90);
                 }
                 cv_mix(LOGO_X + (int32_t)dx, sy, RGB(0, 0, 0), v & 15u);
                 cv_mix(LOGO_X + (int32_t)dx, sy, col, v >> 4);
             }
         }
         if (pt == 1 && (layers & LOGO_NAME)) {   /* the band: black, a rainbow's edge above and below, the name in it */
-            int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, "RHINOTIGER");
+            int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, "ROCKET TIGER");   /* ROCKET TIGER: blue over yellow */
             cv_rect(0, by, 240, 28, RGB(0, 0, 0));
-            for (x = 0; x < 240; x += 4) {
-                uint16_t c = hsv(HUE_MAGENTA - x * 4, 230, 255);
-                cv_rect(x, by, 4, 2, c);
-                cv_rect(x, by + 26, 4, 2, c);
-            }
-            text_rainbow((240 - tw) / 2, by + 3, &FONT_M, "RHINOTIGER", HUE_MAGENTA, -96, 200, 255);
+            cv_rect(0, by, 240, 2, hsv(HUE_BLUE - 20, 255, 255));
+            cv_rect(0, by + 26, 240, 2, hsv(220, 255, 255));
+            x = text_rainbow((240 - tw) / 2, by + 3, &FONT_M, "ROCKET ", HUE_BLUE - 40, 0, 200, 255);
+            text_rainbow(x, by + 3, &FONT_M, "TIGER", 224, 0, 255, 255);
         }
         cv_blit(0, (uint32_t)y0);
     }
+    hsv_raw = 0;
 }
 
 #ifdef APP_SPLASH

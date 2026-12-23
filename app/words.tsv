@@ -3,7 +3,7 @@
 # RhinoTiger's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say. "#" a number.
 # tools/gen_words.py makes web/words/<id>.json (published with the site) and the link the FM-1 sends. Change a line
 # and a new file is made: keep the old ones (devices in the wild point at them).
-# url: https://hacha.github.io/rhinotiger/words/
+# url: https://antonrzh.github.io/rocket-tiger/words/
 # "A" is the note: not the article (the reader says a capital A before a word as "a"), so ROOT A is one entry.
 AUTO PLAY	auto play
 PLAY: BEGIN	play, begin
@@ -37,14 +37,15 @@ ANSWER 4	answer, four bars
 +0 OCT	plus zero octave
 -1 OCT	minus one octave
 ROOT A	root A
-SWAMP RADIO	swamp radio
-UNDER THE ROOTS	under the roots
-COLD SIGNAL	cold signal
-RUBBER CIRCUS	rubber circus
-BLACK UNDERTOW	black undertow
-COPPER NERVE	copper nerve
-GLASS INSECTS	glass insects
-CHROME SWARM	chrome swarm
+POLISSIA	Polissia
+UA	Ukraine, blue and yellow
+CHORNOZEM	chornozem
+KHOLODNYI YAR	Kholodnyi Yar
+VERTEP	vertep
+DNIPRO	Dnipro
+TRYPILLIA	Trypillia
+ZHAR-PTYTSIA	zhar-ptytsia, the firebird
+HOPAK	hopak
 +#	plus #
 -#	minus #
 1/4	quarter

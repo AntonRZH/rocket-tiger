@@ -1,8 +1,8 @@
 # RhinoTiger's build settings (fm1-base's tools/build.py: ./build.sh)
-name = "RHINOTIGER"            # the build's files: rhinotiger.fwsc, rhinotiger-X.Y.fwsc
-id_prefix = "FM-1_1613"        # package identity (each firmware its own): dev FM-1_161300, releases FM-1_1613XXYYZZ
-usb_manufacturer = "RhinoTiger"
-usb_product = "RhinoTiger FM-1"
+name = "ROCKET_TIGER"          # the build's files: rocket_tiger.fwsc, rocket_tiger-X.Y.fwsc (ROCKET TIGER, from RhinoTiger)
+id_prefix = "FM-1_3802"        # package identity (each firmware its own): dev FM-1_161300, releases FM-1_1613XXYYZZ
+usb_manufacturer = "ROCKET"
+usb_product = "ROCKET TIGER FM-1"
 include = ["dsp"]
 o2 = ["dsp/psy.c"]             # the engine, at -O2
 words = "words.tsv"
@@ -13,15 +13,15 @@ midi_stamp = true              # MIDI in stamped as it lands: an optional clock 
 cpu2 = true                    # the second core: the atmos and the events render there (dsp/psy.c core2_job)
 cpu2_fallback = true           # a unit whose second core fails: one core from then on, not a restart
 # the site
-tagline = "Generative dark psytrance and hi-tech for the FM-1"
-repo = "https://github.com/hacha/rhinotiger"
+tagline = "Ukrainian generative psytrance for the FM-1: folk scales, Shchedryk riffs, an embroidery splash"
+repo = "https://github.com/AntonRZH/rocket-tiger"
 licence = "GPL-3.0-only"
 credits = "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). Started from fm1-base's template by Charles Vestal."
 
 # firmware.json, for firmware hubs (fm1-base docs/FIRMWARE-JSON.md)
-author = "hacha"
-description = "RhinoTiger is a generative psytrance firmware for the M-VAVE FM-1, from dark psy to hi-tech. A kick, a rolling FM bass, percussion, a repeating line and a held atmosphere play by themselves in eight worlds, with breaks, builds and drops. You steer it with four macro knobs and a mix with mutes; the keys throw one-shot sounds into the music, and on the echo page they play sixteen effects. AUTO PLAY plays a whole set, across the worlds."
+author = "AntonRZH (ROCKET), from RhinoTiger by hacha"
+description = "ROCKET TIGER: RhinoTiger by hacha made Ukrainian. Eight worlds named for Ukraine, from Polissia to Hopak, their lines and riffs in the Ukrainian Dorian, the harmonic minor and Phrygian dominant; Shchedryk as a riff in VERTEP and ZHAR-PTYTSIA; a blue and yellow theme and an embroidery splash. A kick, a rolling FM bass, percussion, a line and an atmosphere play by themselves, with breaks, builds and drops; four macro knobs, a mix with mutes, keys that throw one-shot sounds or play sixteen effects, and AUTO PLAY for a whole set."
 tags = ["generative", "fm", "synth"]
-install = "https://hacha.github.io/rhinotiger/install/"
-site = "https://hacha.github.io/rhinotiger/"
+install = "https://fm1.efc.com.ua/"
+site = "https://fm1.efc.com.ua/"
 screenshot = "app/docs/img/screen-logo.png"
