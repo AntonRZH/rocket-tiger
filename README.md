@@ -1,3 +1,21 @@
+# ROCKET TIGER
+
+Український генеративний псай-транс для M-VAVE FM-1 на основі [RhinoTiger](https://github.com/hacha/rhinotiger) (hacha, GPL-3.0).
+Ukrainian generative psytrance for the M-VAVE FM-1, built on hacha's RhinoTiger.
+
+![ROCKET TIGER](docs/rocket-logo.png) ![VERTEP](docs/rocket-vertep.png)
+
+- **Заставка:** вишиванка з восьмикутною зіркою (хрестиком, кольори біжать назовні), «ТИ / ГР» синім і жовтим, смуга ROCKET TIGER.
+- **Тема UA:** увесь екран у синьому й жовтому (GLOBAL → Theme; за замовчуванням).
+- **Вісім українських світів:** POLISSIA, CHORNOZEM, KHOLODNYI YAR, VERTEP, DNIPRO, TRYPILLIA, ZHAR-PTYTSIA, HOPAK — лінія й риф ходять українським дорійським ладом, гармонічним мінором або фригійським домінантним.
+- **Щедрик як риф:** у VERTEP (60 % фраз) і ZHAR-PTYTSIA (35 %) риф стає чотирма нотами «Щедрика» шістнадцятими.
+- Власна ідентичність пакета (`FM-1_3802…`), файли `rocket_tiger-1.N.fwsc`; збірка `.github/workflows/rocket.yml` → реліз `build-N`.
+- Генератори: `tools/ornament.py` (вишиванка), `tools/ua_logo.py` (літери). Тести хоста: `./test.sh` (усі проходять).
+
+Сайт проєкту: https://fm1.efc.com.ua/
+
+---
+
 # RhinoTiger（犀虎）
 
 ![RhinoTiger](app/docs/img/screen-logo.png)

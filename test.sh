@@ -14,7 +14,7 @@ if [ $# -eq 0 ]; then
     set -- $(ls app/tests/*.txt | sed 's|.*/||; s|\.txt$||')
 fi
 for t in "$@"; do
-    log=$("$OUT/rhinotiger_host" "app/tests/$t.txt" "$OUT" 2>&1)
+    log=$("$OUT/rocket_tiger_host" "app/tests/$t.txt" "$OUT" 2>&1)
     rc=$?
     oks=$(printf '%s\n' "$log" | grep -c '^  ok')
     case $rc in
