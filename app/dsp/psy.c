@@ -103,6 +103,25 @@ static const folk_t FOLK[FOLK_N] = {
 };
 #define FB(x) (1u << (x))
 
+/* ROCKET PUMA: the songs written in FM1 Pocket's composer, a block behind the marker RKPUMA-SONGS-001 that the app
+ * rewrites in a built package (its own copy of hitech_bank.js's patcher): up to PUMA_SONGS, each bound to a world (its
+ * arrangement: the world's sound, tempo and groove) and a way: LEAD the song as the line, RIFF its first bar (up to 8
+ * sixteenths) as the riff, BOTH 8 bars of each. A song's steps are sixteenths: semitones from the world's root, PUMA_REST
+ * a rest, PUMA_TIE the note before held on */
+#include "puma_cfg.h"
+#if ROCKET_PUMA
+#define PUMA_SONGS 8u
+#define PUMA_STEPS 256u
+#define PUMA_REST (-128)
+#define PUMA_TIE 127
+enum { PUMA_LEAD, PUMA_RIFF, PUMA_BOTH };
+typedef struct { char name[16]; uint8_t world, mode, len_lo, len_hi; int8_t n[PUMA_STEPS]; } puma_song_t;
+typedef struct { uint8_t magic[16]; uint32_t count; puma_song_t s[PUMA_SONGS]; } puma_block_t;
+#include "puma_songs.h"                 /* (static const puma_block_t PUMA_BLOCK: tools/make_puma.py's) */
+/* (a volatile pointer: read at run time, so no read of the block is worked out from the bytes built in) */
+static const puma_block_t *volatile puma_p = &PUMA_BLOCK;
+#endif
+
 /* the scales the line and the riff walk */
 static const int8_t SC_UA_DORIAN[7] = {0, 2, 3, 6, 7, 9, 10};    /* the Ukrainian Dorian: minor, its fourth raised */
 static const int8_t SC_HARM_MINOR[7] = {0, 2, 3, 5, 7, 8, 11};   /* the harmonic minor (the Cossack songs' leading note) */

@@ -260,6 +260,23 @@ static int rf_fold(const world_t *w, int n)   /* under a riff's top (the world's
         n -= 12;
     return n > top ? top : n;
 }
+#if ROCKET_PUMA
+static const puma_song_t *puma_song(void)   /* this world's song, if one is written for it */
+{
+    const puma_block_t *b = puma_p;
+    uint32_t k, n = b->count < PUMA_SONGS ? b->count : PUMA_SONGS;
+    for (k = 0; k < n; k++)
+        if (b->s[k].world == (uint8_t)world && (b->s[k].len_lo | b->s[k].len_hi))
+            return &b->s[k];
+    return 0;
+}
+static uint32_t puma_len(const puma_song_t *ps)
+{
+    uint32_t l = (uint32_t)ps->len_lo | (uint32_t)ps->len_hi << 8;
+    return l > PUMA_STEPS ? PUMA_STEPS : l;
+}
+static uint8_t puma_lead;              /* this phrase the song is the line */
+#endif
 static int ln_jump_note(const world_t *w, uint32_t rj, uint32_t rd, int shape)   /* a jump off the pedal (Jump: how
                                                    * far; a jump's octave over the riff's top) */
 {
@@ -278,6 +295,15 @@ static int ln_jump_note(const world_t *w, uint32_t rj, uint32_t rd, int shape)  
 static int rf_note(const world_t *w, uint32_t i)   /* the riff's step i: the pedal, or a jump off it */
 {
     uint32_t k = rf_k(i);
+#if ROCKET_PUMA
+    if (ln.rf_folk == 255u) {          /* (PUMA: the song's first bar; a rest or a tie: its note before) */
+        const puma_song_t *ps = puma_song();
+        int j = (int)(k % ln.rf_len), n = PUMA_REST;
+        while (ps && j >= 0 && ((n = ps->n[j]) == PUMA_REST || n == PUMA_TIE))
+            j--;
+        return (n == PUMA_REST || n == PUMA_TIE ? 0 : n) + ((i >= LN_STEPS / 2u && ln.rf_shape[3] > 1) ? 12 : 0);
+    }
+#endif
     if (ln.rf_folk)                    /* (an octave up in the second half of the phrase, now and then) */
         return FOLK[ln.rf_folk - 1u].n[k % FOLK[ln.rf_folk - 1u].len] + ((i >= LN_STEPS / 2u && ln.rf_shape[3] > 1) ? 12 : 0);
     return rf_ped(k) ? 0 : ln_jump_note(w, ln.rf_rj[k], ln.rf_rd[k], ln.rf_shape[i / 8u]);
@@ -407,6 +433,29 @@ static void rf_folk_roll(void)         /* ROCKET TIGER: each phrase, in a folk w
 {
     static uint32_t fr = 0x5EDC1Bu;      /* (its own dice: the riff's and the music's stay as they were) */
     uint32_t k, on, song = 0, n = 0;
+#if ROCKET_PUMA
+    const puma_song_t *ps = puma_song();
+    puma_lead = 0;
+    if (ps) {                          /* PUMA: the world's song decides: its first bar as the riff, or the song as the
+                                        * line (BOTH: by turns, 8 bars each) */
+        static uint8_t turn;
+        int riff = ps->mode == PUMA_RIFF || (ps->mode == PUMA_BOTH && (turn++ & 1u));
+        puma_lead = (uint8_t)!riff;
+        if (!riff) {
+            if (ln.rf_folk) { ln.rf_folk = 0; rf_draw(); }
+            return;
+        }
+        if (ln.rf_folk != 255u) {
+            uint32_t l = puma_len(ps);
+            ln.rf_folk = 255u;
+            ln.rf_len = (uint8_t)(l < 8u ? (l ? l : 1u) : 8u);
+            ln.rf_off = 0;
+            for (k = 0; k < 8u; k++)
+                ln.rf_on[k] = 0;
+        }
+        return;
+    }
+#endif
     fr ^= fr << 13, fr ^= fr >> 17, fr ^= fr << 5;
     on = W[world].folk && fr % 100u < W[world].folk;
     if (on) {                          /* which of the world's songs: one of them at random (the one playing stays a
@@ -762,7 +811,7 @@ static void ln_step(const world_t *w, uint32_t t, uint32_t bar, uint32_t rb, uin
             float p = w->line + (ln.playing ? 0.0f : 0.3f * w->line);
             rf_folk_roll();
             ln_style_choose(rb);
-            if (ln.rf_folk && ln.style == LS_AUTO)   /* ROCKET TIGER: a song's phrase is the riff's */
+            if (ln.rf_folk && (ln.style == LS_AUTO || ln.rf_folk == 255u))   /* ROCKET TIGER: a song's phrase is the riff's */
                 ln.auto_style = LS_RIFF;
             if (ln_riff())             /* (a riff: the main line, seldom resting) */
                 p = fm_maxf(p, 0.75f);
@@ -771,6 +820,28 @@ static void ln_step(const world_t *w, uint32_t t, uint32_t bar, uint32_t rb, uin
                 lb_choose();
         }
     }
+#if ROCKET_PUMA
+    if (puma_lead) {                   /* PUMA: the song as the line, from the last drop, on its sixteenths */
+        const puma_song_t *ps = puma_song();
+        if (ps && bar >= 8u && !build_breath(s.tick / TPB % 4u)) {
+            uint32_t l = puma_len(ps), k = l ? (rb * 16u + pos16 % 16u) % l : 0u, h = 0;
+            int n = l ? ps->n[k] : PUMA_REST;
+            if (n != PUMA_REST && n != PUMA_TIE) {
+                ln_feel_t fe;
+                while (h + 1u < l && ps->n[(k + h + 1u) % l] == PUMA_TIE)
+                    h++;
+                ln_feel(&fe);
+                fe.hold = (float)h;
+                while (n > 24)
+                    n -= 12;
+                ln_strike(w, &LNA, s.type[PART_LINE], note_hz(m.root + s.lift + w->line_oct + n) / PS_SR,
+                          k % 4u == 0u, 0, 0, LN_PAN_A, &fe);
+                ps_ui.hits[HIT_LINE]++;
+            }
+        }
+        return;
+    }
+#endif
     if (!ln.playing || build_breath(s.tick / TPB % 4u))
         return;
     mode = lb_mode();
