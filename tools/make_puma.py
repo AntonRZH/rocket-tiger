@@ -106,6 +106,7 @@ def main():
         t = t.replace(a, b)
     t = re.sub(r'^tagline = .*$', 'tagline = "ROCKET PUMA: ROCKET TIGER playing your own songs, written in FM1 Pocket\'s composer"', t, flags=re.M)
     t = re.sub(r'^description = .*$', 'description = "ROCKET PUMA: ROCKET TIGER\'s generative psytrance playing the songs written in FM1 Pocket\'s composer: each one bound to a world (its arrangement) and played as the line, as the riff, or both by turns. Eight Ukrainian songs to start with."', t, flags=re.M)
+    t = t.replace('screenshot = "app/docs/img/screen-logo.png"', 'screenshot = "docs/img/screen-logo.png"')
     (dst / 'fm1.toml').write_text(t)
     subprocess.run([sys.executable, str(ROOT / 'tools' / 'ua_logo.py'), '-', 'ПУ', 'МА', str(dst / 'logo.h')], check=True)
     print('puma/: %d songs (%s), the block %d B' % (len(songs), ', '.join(s['name'] for s in songs), len(blk)))
