@@ -1,5 +1,5 @@
 # ROCKET TIGER: the FM-1 package on every push to main (or by hand), built by the shared FM-1 builder (the JieLi
-# toolchain and the AC79 SDK set up there), then a GitHub release build-N with rocket_tiger-1.N.fwsc.
+# toolchain and the AC79 SDK set up there), then a GitHub release build-N with rocket_tiger-1.N.fwsc and rocket_puma-1.N.fwsc.
 name: rocket-build
 
 on:
@@ -27,6 +27,10 @@ jobs:
         ./build.sh --release "$version"
         mkdir -p build/release-assets
         cp "app/build/rocket_tiger-$version.fwsc" build/release-assets/
+        # ROCKET PUMA: the same engine playing the songs of FM1 Pocket's composer (tools/make_puma.py)
+        python3 tools/make_puma.py
+        python3 base/tools/build.py puma --release "$version"
+        cp "puma/build/rocket_puma-$version.fwsc" build/release-assets/
       packages: build/release-assets/*
 
   release:
@@ -43,7 +47,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: ROCKET TIGER 1.${{ github.run_number }}
-          body: ROCKET TIGER (RhinoTiger by hacha, made Ukrainian). Install with the FM-1 updater or fm1.efc.com.ua.
+          name: ROCKET TIGER + PUMA 1.${{ github.run_number }}
+          body: ROCKET TIGER (RhinoTiger by hacha, made Ukrainian) and ROCKET PUMA (TIGER playing the songs of FM1 Pocket's composer). Install with FM1 Pocket or fm1.efc.com.ua.
           files: dl/**/*.fwsc
           make_latest: true
