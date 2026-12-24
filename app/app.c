@@ -76,6 +76,7 @@
  * part back. A key does what it did when pressed until let go. */
 #include "fastmath.h"
 #include "psy.h"
+#include "puma_cfg.h"                     /* (ROCKET: TIGER or PUMA) */
 #include "logo.h"
 #include "face.h"
 
@@ -1848,12 +1849,12 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
             }
         }
         if (pt == 1 && (layers & LOGO_NAME)) {   /* the band: black, a rainbow's edge above and below, the name in it */
-            int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, "ROCKET TIGER");   /* ROCKET TIGER: blue over yellow */
+            int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, ROCKET_PUMA ? "ROCKET PUMA" : "ROCKET TIGER");   /* blue over yellow */
             cv_rect(0, by, 240, 28, RGB(0, 0, 0));
             cv_rect(0, by, 240, 2, hsv(HUE_BLUE - 20, 255, 255));
             cv_rect(0, by + 26, 240, 2, hsv(220, 255, 255));
             x = text_rainbow((240 - tw) / 2, by + 3, &FONT_M, "ROCKET ", HUE_BLUE - 40, 0, 200, 255);
-            text_rainbow(x, by + 3, &FONT_M, "TIGER", 224, 0, 255, 255);
+            text_rainbow(x, by + 3, &FONT_M, ROCKET_PUMA ? "PUMA" : "TIGER", 224, 0, 255, 255);
         }
         cv_blit(0, (uint32_t)y0);
     }
