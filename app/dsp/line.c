@@ -136,7 +136,7 @@ static struct {
     uint32_t b_hits;                   /* its notes so far (the host's checks) */
     /* the riff: its cell, from its own dice (the music's stay as they were) */
     uint8_t rf_len, rf_off;            /* the cell's steps (3..8); where this phrase's step 0 falls in it (end to end) */
-    uint8_t rf_folk;                   /* ROCKET TIGER: this riff is Shchedryk's four notes */
+    uint8_t rf_folk;                   /* ROCKET TIGER: this riff is a song's cell (FOLK[rf_folk - 1]), 0 none */
     uint8_t rf_rp[8], rf_rj[8];        /* 0..99: the pedal while under Range's share; which jump (rf_note) */
     uint8_t rf_rd[8], rf_ra[8], rf_rr[8];   /* 0..99: down, an accent, a double (Range's shares) */
     uint8_t rf_lead;                   /* the step that jumps however low Range is (the cell no pedal alone) */
@@ -277,10 +277,9 @@ static int ln_jump_note(const world_t *w, uint32_t rj, uint32_t rd, int shape)  
 }
 static int rf_note(const world_t *w, uint32_t i)   /* the riff's step i: the pedal, or a jump off it */
 {
-    static const int8_t SHCH[4] = {3, 2, 3, 0};   /* ROCKET TIGER: Shchedryk (Leontovych): B-flat A B-flat G in G minor */
     uint32_t k = rf_k(i);
     if (ln.rf_folk)                    /* (an octave up in the second half of the phrase, now and then) */
-        return SHCH[k & 3u] + ((i >= LN_STEPS / 2u && ln.rf_shape[3] > 1) ? 12 : 0);
+        return FOLK[ln.rf_folk - 1u].n[k % FOLK[ln.rf_folk - 1u].len] + ((i >= LN_STEPS / 2u && ln.rf_shape[3] > 1) ? 12 : 0);
     return rf_ped(k) ? 0 : ln_jump_note(w, ln.rf_rj[k], ln.rf_rd[k], ln.rf_shape[i / 8u]);
 }
 static int ln_note(const world_t *w, uint32_t i)   /* step i's note under the top now: over it an octave down (or
@@ -403,23 +402,37 @@ static void rf_mutate(void)            /* every 4 bars: the melody moves a step,
             rf_find_lead();
         }
 }
-static void rf_folk_roll(void)         /* ROCKET TIGER: each phrase, in a folk world, maybe Shchedryk's cell (its four
+static void rf_folk_roll(void)         /* ROCKET TIGER: each phrase, in a folk world, maybe one of its songs' cells (its
                                         * notes always on); out of it, a riff of its own again */
 {
     static uint32_t fr = 0x5EDC1Bu;      /* (its own dice: the riff's and the music's stay as they were) */
-    uint32_t k, on;
+    uint32_t k, on, song = 0, n = 0;
     fr ^= fr << 13, fr ^= fr >> 17, fr ^= fr << 5;
     on = W[world].folk && fr % 100u < W[world].folk;
-    if (on == ln.rf_folk)
+    if (on) {                          /* which of the world's songs: one of them at random (the one playing stays a
+                                        * phrase more, now and then) */
+        for (k = 0; k < FOLK_N; k++)
+            n += (W[world].songs >> k) & 1u;
+        fr ^= fr << 13, fr ^= fr >> 17, fr ^= fr << 5;
+        if (ln.rf_folk && (W[world].songs >> (ln.rf_folk - 1u) & 1u) && fr % 3u == 0u)
+            return;
+        for (k = 0, n = n ? fr % n : 0u; k < FOLK_N; k++)
+            if ((W[world].songs >> k) & 1u) {
+                if (n == 0u) { song = k + 1u; break; }
+                n--;
+            }
+    }
+    if (song == ln.rf_folk)
         return;
-    if (!on) {
+    if (!song) {
+        ln.rf_folk = 0;
         rf_draw();
         return;
     }
-    ln.rf_folk = 1;
-    ln.rf_len = 4;
+    ln.rf_folk = (uint8_t)song;
+    ln.rf_len = FOLK[song - 1u].len;
     ln.rf_off = 0;
-    for (k = 0; k < 4u; k++)
+    for (k = 0; k < 8u; k++)
         ln.rf_on[k] = 0;
 }
 static void ln_style_choose(uint32_t rb)   /* AUTO: this phrase the line or the riff. A drop: the riff by RIFF (50:
@@ -749,7 +762,7 @@ static void ln_step(const world_t *w, uint32_t t, uint32_t bar, uint32_t rb, uin
             float p = w->line + (ln.playing ? 0.0f : 0.3f * w->line);
             rf_folk_roll();
             ln_style_choose(rb);
-            if (ln.rf_folk && ln.style == LS_AUTO)   /* ROCKET TIGER: Shchedryk's phrase is the riff's */
+            if (ln.rf_folk && ln.style == LS_AUTO)   /* ROCKET TIGER: a song's phrase is the riff's */
                 ln.auto_style = LS_RIFF;
             if (ln_riff())             /* (a riff: the main line, seldom resting) */
                 p = fm_maxf(p, 0.75f);

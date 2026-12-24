@@ -85,8 +85,23 @@ typedef struct {
     float line_wah;                    /* the modulation swinging with the note, 0..1 */
     /* ROCKET TIGER: the Ukrainian worlds */
     const int8_t *scale;               /* the line's and the riff's scale (0: Phrygian, as RhinoTiger's) */
-    uint8_t folk;                      /* % of riffs that are Shchedryk's four notes (m3 M2 m3 root, on the sixteenths) */
+    uint8_t folk;                      /* % of riffs that are a song's cell (FOLK), on the sixteenths */
+    uint8_t songs;                     /* which songs (FOLK's bits) */
 } world_t;
+
+/* ROCKET TIGER: the songs the riff takes up: each one's first bar as a cell of sixteenths, semitones from the world's root
+ * (the song's tonic; minor) */
+typedef struct { const char *name; uint8_t len; int8_t n[8]; } folk_t;
+enum { F_SHCHEDRYK, F_NOVA_RADIST, F_KOLIADNYTSIA, F_SHCHEDRIVOCHKA, F_ZOZULENKA, F_PODOLIANOCHKA, FOLK_N };
+static const folk_t FOLK[FOLK_N] = {
+    {"ЩЕДРИК", 4, {3, 2, 3, 0}},                             /* (Leontovych) B-flat A B-flat G in G minor */
+    {"НОВА РАДІСТЬ СТАЛА", 8, {0, 0, 0, 3, 2, 0, -1, 0}},    /* A A A C B A G-sharp A in A minor */
+    {"КОЛЯД, КОЛЯД, КОЛЯДНИЦЯ", 8, {2, 2, 2, 0, -2, -2, 3, 3}},   /* A A A G F F B-flat B-flat over G (Homin, p. 138) */
+    {"ЩЕДРІВОЧКА ЩЕДРУВАЛА", 6, {2, 2, 2, 0, -2, 3}},        /* the same chant, its end held (Homin, p. 141) */
+    {"ОЙ СИВАЯ ТА Й ЗОЗУЛЕНЬКА", 8, {0, 7, 7, 7, 5, 3, 2, 0}},   /* G D D D C B-flat A G in G minor */
+    {"ПОДОЛЯНОЧКА", 8, {0, 3, 7, 7, 5, 7, 8, 7}},            /* D F A A G A B-flat A in D minor */
+};
+#define FB(x) (1u << (x))
 
 /* the scales the line and the riff walk */
 static const int8_t SC_UA_DORIAN[7] = {0, 2, 3, 6, 7, 9, 10};    /* the Ukrainian Dorian: minor, its fourth raised */
@@ -96,7 +111,7 @@ static const int8_t SC_PHRYG_DOM[7] = {0, 1, 4, 5, 7, 8, 10};    /* Phrygian dom
 /* the eight worlds, slow and wet to fast and fine (notes/psytrance.md 6) */
 static const world_t W[PS_NWORLD] = {
     /* low and muffled, a soft stuttering bass, wet clicks, a thick murmur */
-    {.name = "POLISSIA", .scale = SC_UA_DORIAN, .folk = 0, .bpm = 145, .root = 29, .gallop = 20, .off = 15, .bk = {25, 15, 30, 5, 10, 5, 10, 10, 15, 15, 5, 5}, .skip = 9,
+    {.name = "POLISSIA", .scale = SC_UA_DORIAN, .folk = 30, .songs = FB(F_PODOLIANOCHKA) | FB(F_ZOZULENKA), .bpm = 145, .root = 29, .gallop = 20, .off = 15, .bk = {25, 15, 30, 5, 10, 5, 10, 10, 15, 15, 5, 5}, .skip = 9,
      .turn = 35, .tk = {40, 30, 10, 10, 10},
      .ratio = 1.0f, .index = 1.8f, .index_ms = 22, .floor = 0.2f, .gate = 0.82f, .drive = 1.1f, .kick_len = 1.0f, .kick_bright = 0.5f,
      .hat_ms = 18, .open_ms = 70, .hat_hp = 0.70f, .clap_hz = 900,
@@ -120,7 +135,7 @@ static const world_t W[PS_NWORLD] = {
      .line = 0.6f, .line_dens = 0.35f, .line_oct = 24, .line_range = 4, .line_chrom = 70, .line_slide = 10,
      .line_ratio = 3.0f, .line_index = 2.5f, .line_ms = 25, .line_gate = 0.45f},
     /* bouncing: the bass jumps now and then, a talking FM line, gurgles; sudden turns */
-    {.name = "VERTEP", .scale = SC_UA_DORIAN, .folk = 60, .bpm = 156, .root = 31, .trip = 25, .gallop = 25, .off = 10, .bk = {20, 20, 15, 20, 10, 15, 5, 10, 10, 15, 15, 10}, .jump = 12,
+    {.name = "VERTEP", .scale = SC_UA_DORIAN, .folk = 60, .songs = FB(F_SHCHEDRYK) | FB(F_NOVA_RADIST) | FB(F_KOLIADNYTSIA) | FB(F_SHCHEDRIVOCHKA), .bpm = 156, .root = 31, .trip = 25, .gallop = 25, .off = 10, .bk = {20, 20, 15, 20, 10, 15, 5, 10, 10, 15, 15, 10}, .jump = 12,
      .turn = 65, .tk = {10, 10, 25, 25, 30},
      .ratio = 1.0f, .index = 3.0f, .index_ms = 16, .floor = 0.3f, .gate = 0.6f, .drive = 1.4f, .kick_len = 0.9f, .kick_bright = 1.2f,
      .hat_ms = 12, .open_ms = 50, .hat_hp = 0.82f, .clap_hz = 1300,
@@ -144,7 +159,7 @@ static const world_t W[PS_NWORLD] = {
      .line = 0.7f, .line_dens = 0.4f, .line_oct = 36, .line_range = 5, .line_chrom = 30, .line_slide = 5,
      .line_ratio = 3.5f, .line_index = 2.5f, .line_ms = 18, .line_gate = 0.5f},
     /* bright hi-tech: clean sixteenths, a bright metallic lead, staircases flying left and right; short breaks */
-    {.name = "ZHAR-PTYTSIA", .scale = SC_UA_DORIAN, .folk = 35, .bpm = 176, .root = 30, .gallop = 10, .off = 5, .bk = {20, 25, 10, 20, 15, 10, 5, 10, 5, 10, 15, 15},
+    {.name = "ZHAR-PTYTSIA", .scale = SC_UA_DORIAN, .folk = 35, .songs = FB(F_SHCHEDRYK) | FB(F_ZOZULENKA) | FB(F_PODOLIANOCHKA), .bpm = 176, .root = 30, .gallop = 10, .off = 5, .bk = {20, 25, 10, 20, 15, 10, 5, 10, 5, 10, 15, 15},
      .turn = 60, .tk = {10, 15, 20, 25, 30},
      .ratio = 2.0f, .index = 2.4f, .index_ms = 9, .floor = 0.25f, .gate = 0.76f, .drive = 1.3f, .kick_len = 0.92f, .kick_bright = 1.2f,
      .hat_ms = 10, .open_ms = 40, .hat_hp = 0.88f, .clap_hz = 1500, .ride = 1,
@@ -152,7 +167,7 @@ static const world_t W[PS_NWORLD] = {
      .line = 0.6f, .line_dens = 0.4f, .line_oct = 36, .line_range = 12, .line_slide = 15,
      .line_ratio = 2.0f, .line_index = 2.0f, .line_ms = 30, .line_gate = 0.6f},
     /* fast and fine: the detail in the line's fragments and the events, the densest; changing all the time */
-    {.name = "HOPAK", .scale = SC_HARM_MINOR, .folk = 0, .bpm = 186, .root = 31, .gallop = 5, .off = 5, .bk = {20, 25, 5, 20, 15, 10, 5, 10, 5, 10, 15, 20},
+    {.name = "HOPAK", .scale = SC_HARM_MINOR, .folk = 30, .songs = FB(F_KOLIADNYTSIA) | FB(F_NOVA_RADIST), .bpm = 186, .root = 31, .gallop = 5, .off = 5, .bk = {20, 25, 5, 20, 15, 10, 5, 10, 5, 10, 15, 20},
      .turn = 65, .tk = {15, 15, 20, 20, 30},
      .ratio = 2.0f, .index = 2.2f, .index_ms = 8, .floor = 0.25f, .gate = 0.7f, .drive = 1.3f, .kick_len = 0.9f, .kick_bright = 1.3f,
      .hat_ms = 8, .open_ms = 35, .hat_hp = 0.90f, .clap_hz = 1700, .ride = 1,
