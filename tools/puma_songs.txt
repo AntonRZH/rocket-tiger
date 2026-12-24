@@ -1,0 +1,74 @@
+# ROCKET PUMA's songs to start with (tools/make_puma.py): one for each world. FM1 Pocket's composer replaces them.
+# name: up to 15 Latin letters; world: one of the eight; mode: LEAD (the song as the line), RIFF (its first bar as the
+# riff), BOTH (8 bars each by turns). Melody: notes with their length in sixteenths, R a rest, ( )xN a repeat.
+
+[song]
+name = PODOLIANOCHKA
+world = POLISSIA
+mode = BOTH
+key = D minor
+melody = ( D4/2 F4/2 A4/4 A4/4 A4/4 | G4/2 A4/2 Bb4/4 A4/4 A4/4 | )x2
+  G4/4 F4/2 E4/2 D4/4 F4/4 | G4/2 G4/2 F4/2 E4/2 D4/4 F4/4 | G4/2 G4/2 F4/2 E4/2 D4/4 F4/4 | G4/2 G4/2 F4/2 E4/2 D4/4 D4/4 |
+
+[song]
+name = OI SYVAIA
+world = CHORNOZEM
+mode = LEAD
+key = G minor
+melody = G4/4 D5/4 D5/4 D5/4 | C5/2 Bb4/2 A4/2 G4/2 F#4/4 D4/4 | G4/6 A4/2 Bb4/4 A4/4 | G4/6 A4/2 Bb4/4 A4/4 |
+  G4/6 A4/2 Bb4/4 A4/4 | G4/4 A4/4 G4/8 |
+
+[song]
+name = KOLIADNYTSIA
+world = KHOLODNYI YAR
+mode = RIFF
+key = Bb major
+melody = ( A4/2 A4/2 A4/2 G4/2 | F4/2 F4/2 Bb4/2 Bb4/2 | )x2
+
+[song]
+name = SHCHEDRYK
+world = VERTEP
+mode = BOTH
+key = G minor
+melody =
+  ( Bb4/4 A4/2 Bb4/2 G4/4 | )x4
+  G5/4 G5/4 F5/2 Eb5/2 | D5/4 D5/4 C5/2 Bb4/2 | C5/4 C5/4 D5/2 C5/2 | G4/4 G4/4 G4/4 |
+  ( D4/2 E4/2 F#4/2 G4/2 A4/2 Bb4/2 | C5/2 D5/2 C5/4 Bb4/4 | )x2
+  ( Bb4/4 A4/2 Bb4/2 G4/4 | )x4
+
+[song]
+name = NOVA RADIST
+world = DNIPRO
+mode = LEAD
+key = A minor
+melody = A4/2 A4/2 A4/2 C5/2 B4/2 A4/2 G#4/4 | A4/8 C5/2 C5/2 C5/2 B4/1 C5/1 | D5/2 C5/2 B4/4 C5/8 |
+  C5/2 C5/2 C5/4 B4/2 D5/2 C5/1 B4/1 A4/1 G#4/1 | A4/4 E4/4 C5/2 C5/2 D5/2 C5/2 | B4/2 A4/2 G#4/4 A4/8 |
+
+[song]
+name = SHCHEDRIVOCHKA
+world = TRYPILLIA
+mode = RIFF
+key = Bb major
+melody = A4/2 A4/2 A4/2 G4/2 | F4/2 F4/2 Bb4/4 |
+
+[song]
+name = DOBRYI VECHIR
+world = ZHAR-PTYTSIA
+mode = BOTH
+key = D minor
+melody =
+  D4/2 D4/2 C4/2 C4/2 F4/2 E4/1 D4/1 C4/4 | G4/2 A4/2 G4/2 G4/2 A4/2 G4/2 F4/2 E4/2 |
+  F4/4 G4/2 G4/2 A4/8 | G4/2 A4/2 G4/2 G4/2 A4/2 G4/2 F4/2 E4/2 |
+  F4/4 G4/2 G4/2 A4/8 | G4/2 F4/2 E4/4 D4/8 |
+
+[song]
+name = OI U LUZI
+world = HOPAK
+mode = LEAD
+key = D minor
+melody =
+  D4/4 D4/4 F4/6 D4/2 | E4/2 F4/2 E4/2 D4/2 C#4/4 A3/4 | D4/6 E4/2 F4/4 E4/4 | D4/8 R/8 |
+  D4/4 D4/4 G4/6 D4/2 | F4/2 E4/2 D4/2 C#4/2 D4/4 A3/4 |
+  D4/6 E4/2 F4/4 E4/4 D4/4 C4/2 R/2 |
+  F4/4 A4/4 C5/6 B4/2 | C5/2 D5/2 C5/2 Bb4/2 A4/2 G4/2 A4/2 Bb4/2 A4/2 G4/2 F4/2 E4/2 |
+  D4/4 F4/4 A4/6 G4/2 | A4/2 Bb4/2 A4/2 G4/2 F4/2 E4/2 D4/2 F4/2 | A4/4 G4/4 F4/2 E4/2 D4/8 R/8 |

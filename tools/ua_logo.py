@@ -8,7 +8,10 @@
 import os, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT = sys.argv[1] if len(sys.argv) > 1 else '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+FONT = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] != '-' else '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+# (ROCKET PUMA: tools/make_puma.py asks for ПУ over МА into its own copy: ua_logo.py - ПУ МА puma/logo.h)
+PAIR = (sys.argv[2], sys.argv[3]) if len(sys.argv) > 3 else ('ТИ', 'ГР')
+DEST = sys.argv[4] if len(sys.argv) > 4 else os.path.join(HERE, '..', 'app', 'logo.h')
 PX, SS, RING = 112, 4, 2
 def glyph(ch):
     f = ImageFont.truetype(FONT, PX * SS)
@@ -27,7 +30,7 @@ def glyph(ch):
     ring = a.point(lambda v: 255 if v > 96 else 0).filter(ImageFilter.MaxFilter(2 * RING + 1)).filter(ImageFilter.BoxBlur(0.6))
     return a, ring
 out = []
-for ch in ('ТИ', 'ГР'):
+for ch in PAIR:
     a, r = glyph(ch)
     for y in range(PX):
         for x in range(PX):
@@ -52,6 +55,6 @@ L = ['/* SPDX-License-Identifier: GPL-3.0-only',
 for k in range(0, len(rle), 24):
     L.append('    ' + ', '.join('0x%02X' % b for b in rle[k:k + 24]) + ',')
 L.append('};')
-open(os.path.join(HERE, '..', 'app', 'logo.h'), 'w').write('\n'.join(L) + '\n')
+open(DEST, 'w').write('\n'.join(L) + '\n')
 Image.merge('RGB', (a, r, Image.new('L', a.size))).resize((PX * 3, PX * 3), Image.NEAREST).save(os.path.join(HERE, 'ua_logo.png'))
-print('app/logo.h:', len(rle), 'bytes')
+print(DEST + ':', len(rle), 'bytes')
