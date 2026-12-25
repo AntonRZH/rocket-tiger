@@ -104,10 +104,11 @@ static const folk_t FOLK[FOLK_N] = {
 #define FB(x) (1u << (x))
 
 /* ROCKET PUMA: the songs written in FM1 Pocket's composer, a block behind the marker RKPUMA-SONGS-001 that the app
- * rewrites in a built package (its own copy of hitech_bank.js's patcher): up to PUMA_SONGS, each bound to a world (its
- * arrangement: the world's sound, tempo and groove) and a way: LEAD the song as the line, RIFF its first bar (up to 8
- * sixteenths) as the riff, BOTH 8 bars of each. A song's steps are sixteenths: semitones from the world's root, PUMA_REST
- * a rest, PUMA_TIE the note before held on */
+ * rewrites in a built package (hitech_bank.js's patchMarked): one tempo for them all (the worlds keep it), and up to
+ * PUMA_SONGS, each bound to a world (its arrangement: the world's sound and groove), in its own key and scale (the bass,
+ * the line, the arps and the riff take them up) and a way: LEAD the song as the line, RIFF its first bar (up to 8
+ * sixteenths) as the riff, BOTH 8 bars of each. A song's steps are sixteenths: semitones from its tonic, PUMA_REST a rest,
+ * PUMA_TIE the note before held on. The screen names a world by its song */
 #include "puma_cfg.h"
 #if ROCKET_PUMA
 #define PUMA_SONGS 8u
@@ -115,8 +116,20 @@ static const folk_t FOLK[FOLK_N] = {
 #define PUMA_REST (-128)
 #define PUMA_TIE 127
 enum { PUMA_LEAD, PUMA_RIFF, PUMA_BOTH };
-typedef struct { char name[16]; uint8_t world, mode, len_lo, len_hi; int8_t n[PUMA_STEPS]; } puma_song_t;
-typedef struct { uint8_t magic[16]; uint32_t count; puma_song_t s[PUMA_SONGS]; } puma_block_t;
+typedef struct { char name[16]; uint8_t world, mode, len_lo, len_hi, key, scale, res[2]; int8_t n[PUMA_STEPS]; } puma_song_t;
+typedef struct { uint8_t magic[16], count, bpm, res[2]; puma_song_t s[PUMA_SONGS]; } puma_block_t;
+static const puma_block_t *volatile puma_p;
+static const puma_song_t *puma_song_for(int w)   /* the song written for world w, if one is */
+{
+    const puma_block_t *b = puma_p;
+    uint32_t k, n = b->count < PUMA_SONGS ? b->count : PUMA_SONGS;
+    for (k = 0; k < n; k++)
+        if (b->s[k].world == (uint8_t)w && (b->s[k].len_lo | b->s[k].len_hi))
+            return &b->s[k];
+    return 0;
+}
+static int puma_root(const puma_song_t *ps) { return 26 + (ps->key % 12 + 10) % 12; }   /* (D1 .. C#2, the bass's) */
+static float puma_bpm(void) { uint8_t b = puma_p->bpm; return b >= 100u && b <= 220u ? (float)b : 150.0f; }
 #include "puma_songs.h"                 /* (static const puma_block_t PUMA_BLOCK: tools/make_puma.py's) */
 /* (a volatile pointer: read at run time, so no read of the block is worked out from the bytes built in) */
 static const puma_block_t *volatile puma_p = &PUMA_BLOCK;
@@ -126,6 +139,15 @@ static const puma_block_t *volatile puma_p = &PUMA_BLOCK;
 static const int8_t SC_UA_DORIAN[7] = {0, 2, 3, 6, 7, 9, 10};    /* the Ukrainian Dorian: minor, its fourth raised */
 static const int8_t SC_HARM_MINOR[7] = {0, 2, 3, 5, 7, 8, 11};   /* the harmonic minor (the Cossack songs' leading note) */
 static const int8_t SC_PHRYG_DOM[7] = {0, 1, 4, 5, 7, 8, 10};    /* Phrygian dominant (the Carpathians' and the Danube's) */
+#if ROCKET_PUMA
+static const int8_t SC_NAT_MINOR[7] = {0, 2, 3, 5, 7, 8, 10}, SC_MAJOR[7] = {0, 2, 4, 5, 7, 9, 11};
+static const int8_t *puma_scale(const puma_song_t *ps)   /* a song's scale: minor, major, harmonic minor, Ukrainian
+                                                          * Dorian, Phrygian dominant */
+{
+    static const int8_t *const SC[5] = {SC_NAT_MINOR, SC_MAJOR, SC_HARM_MINOR, SC_UA_DORIAN, SC_PHRYG_DOM};
+    return SC[ps->scale % 5u];
+}
+#endif
 
 /* the eight worlds, slow and wet to fast and fine (notes/psytrance.md 6) */
 static const world_t W[PS_NWORLD] = {
@@ -195,7 +217,21 @@ static const world_t W[PS_NWORLD] = {
      .line_ratio = 3.0f, .line_index = 2.2f, .line_ms = 12, .line_gate = 0.4f},
 };
 
-const char *ps_world_name(int w) { return W[(unsigned)w % PS_NWORLD].name; }
+const char *ps_world_name(int w)
+{
+#if ROCKET_PUMA
+    static char nm[PUMA_SONGS][17];    /* (PUMA: its song's name) */
+    const puma_song_t *ps = puma_song_for((int)((unsigned)w % PS_NWORLD));
+    if (ps && ps->name[0]) {
+        uint32_t k = (unsigned)w % PS_NWORLD % PUMA_SONGS, i;
+        for (i = 0; i < 16u && ps->name[i]; i++)
+            nm[k][i] = ps->name[i];
+        nm[k][i] = 0;
+        return nm[k];
+    }
+#endif
+    return W[(unsigned)w % PS_NWORLD].name;
+}
 
 /* the parameters */
 static const ps_param_t PAR[P_NPARAMS] = {
@@ -1106,7 +1142,20 @@ void ps_init(void)
     s.next = 0.0f;
 }
 
-void ps_world(int w) { want_world = (int)((unsigned)w % PS_NWORLD); }
+void ps_world(int w)
+{
+#if ROCKET_PUMA
+    /* PUMA: while it plays, the next world (its song) comes in as a DJ's mix would: staged for the drop that ends a build
+     * (cued now; the build as the BUILD page has it), the tempo as it was */
+    if (playing) {
+        stage = 1u + (unsigned)w % PS_NWORLD + (1u << 30);
+        if (s.sec != SEC_BUILD)
+            build_n++;
+        return;
+    }
+#endif
+    want_world = (int)((unsigned)w % PS_NWORLD);
+}
 void ps_play(int on) { want_play = on != 0; }
 void ps_restart(void) { restart_n++; }
 void ps_ext_bpm(float bpm) { ext_bpm = bpm; }
@@ -1115,14 +1164,34 @@ int ps_bar(void) { return (int)(s.tick / TPBAR); }
 int ps_bpm(void)
 {
     float e = ext_bpm, a = auto_bpm;
+#if ROCKET_PUMA
+    if (e <= 0.0f && a <= 0.0f)
+        return (int)(puma_bpm() + (float)par[P_TEMPO]);
+#endif
     return e > 0.0f ? (int)(e + 0.5f) : a > 0.0f ? (int)(a + 0.5f) : (int)(W[want_world].bpm + (float)par[P_TEMPO]);
 }
-int ps_root(void) { return auto_root ? auto_root : W[want_world].root + par[P_ROOT]; }
+int ps_root(void)
+{
+#if ROCKET_PUMA
+    const puma_song_t *ps = puma_song_for(want_world);
+    if (ps && !auto_root)
+        return puma_root(ps) + par[P_ROOT];
+#endif
+    return auto_root ? auto_root : W[want_world].root + par[P_ROOT];
+}
 void ps_auto_bpm(float bpm) { auto_bpm = bpm; }
 void ps_auto_root(int note) { auto_root = note; }
 void ps_stage(int w, int root) { stage = w < 0 ? 0u : 1u + (unsigned)w % PS_NWORLD + ((uint32_t)(root & 255) << 8); }
 void ps_stage_bar(int w, int root) { stage = 1u + (unsigned)w % PS_NWORLD + ((uint32_t)(root & 255) << 8) + (1u << 31); }
-int ps_world_now(void) { return want_world; }
+int ps_world_now(void)
+{
+#if ROCKET_PUMA
+    uint32_t st = stage;               /* (PUMA: the world on its way, once chosen) */
+    if (st && st >> 30 & 1u)
+        return (int)((st & 255u) - 1u);
+#endif
+    return want_world;
+}
 int ps_world_bpm(int w) { return (int)W[(unsigned)w % PS_NWORLD].bpm; }
 int ps_world_root(int w) { return W[(unsigned)w % PS_NWORLD].root; }
 void ps_cue(int how)
@@ -1206,6 +1275,15 @@ static void mods(const world_t *w)     /* the macros and the moved tempo and roo
     m.drift = (float)par[P_DRIFT] / 100.0f;
     m.root = auto_root ? auto_root : w->root + par[P_ROOT];
     m.bpm = ext_bpm > 0.0f ? ext_bpm : auto_bpm > 0.0f ? auto_bpm : w->bpm + (float)par[P_TEMPO];
+#if ROCKET_PUMA
+    {                                  /* PUMA: the song's key; one tempo whatever the world */
+        const puma_song_t *ps = puma_song_for((int)(w - W));
+        if (ps && !auto_root)
+            m.root = puma_root(ps) + par[P_ROOT];
+        if (ext_bpm <= 0.0f && auto_bpm <= 0.0f)
+            m.bpm = puma_bpm() + (float)par[P_TEMPO];
+    }
+#endif
 }
 
 /* a build's bars but FAKE's last (its false drop's) */
@@ -2510,7 +2588,8 @@ void ps_render(float *outl, float *outr, uint32_t n)
                                                                                         * of the kit */
                     uint32_t st = stage;
                     want_world = (int)((st & 255u) - 1u);
-                    auto_root = (int)(st >> 8 & 255u);
+                    if (!(st >> 30 & 1u))      /* (PUMA's own staging leaves the root to the song) */
+                        auto_root = (int)(st >> 8 & 255u);
                     stage = 0;
                     kit.fwd_seen -= 2u;
                     tempo(w);

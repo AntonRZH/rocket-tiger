@@ -160,6 +160,10 @@ static int ln_scale_note(int deg)      /* a degree (any whole number) of the wor
                                         * ones; else Phrygian), in semitones */
 {
     const int8_t *sc = W[world].scale ? W[world].scale : PHRYGIAN;
+#if ROCKET_PUMA
+    if (puma_song_for(world))          /* (PUMA: the song's scale) */
+        sc = puma_scale(puma_song_for(world));
+#endif
     int o = deg >= 0 ? deg / 7 : -((6 - deg) / 7);
     return o * 12 + sc[deg - o * 7];
 }
@@ -261,15 +265,7 @@ static int rf_fold(const world_t *w, int n)   /* under a riff's top (the world's
     return n > top ? top : n;
 }
 #if ROCKET_PUMA
-static const puma_song_t *puma_song(void)   /* this world's song, if one is written for it */
-{
-    const puma_block_t *b = puma_p;
-    uint32_t k, n = b->count < PUMA_SONGS ? b->count : PUMA_SONGS;
-    for (k = 0; k < n; k++)
-        if (b->s[k].world == (uint8_t)world && (b->s[k].len_lo | b->s[k].len_hi))
-            return &b->s[k];
-    return 0;
-}
+static const puma_song_t *puma_song(void) { return puma_song_for(world); }   /* this world's song, if one */
 static uint32_t puma_len(const puma_song_t *ps)
 {
     uint32_t l = (uint32_t)ps->len_lo | (uint32_t)ps->len_hi << 8;
