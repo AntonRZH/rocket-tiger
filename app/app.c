@@ -314,7 +314,8 @@ static int page_par(int p, int k)
         {P_EV_DENSITY, P_EV_RUNS, P_EV_PITCH, P_EV_SPREAD},
         {P_ATMOS_COLOUR, P_ATMOS_AIR, P_ATMOS_MOTION, P_ATMOS_DEPTH},
 #if ROCKET_HITIGER
-        {P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH},  /* VOICE: the shouts in the clap's place */
+        {P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH},  /* VOICE: the shouts' track: its sound (KIT: a sound a key), the
+                                                            * auto shouts in the clap's place, level, pitch */
 #endif
         {P_LINE_BITE, P_LINE_DECAY, P_LINE_LEN, P_LINE_DRIVE},
         {P_LINE_DENSITY, P_LINE_MUTATE, P_LINE_RANGE, P_LINE_SLIDE},
@@ -556,11 +557,11 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         static const char *const PRE[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
         str_put(t, 12, PRE[clamp(v, 0, 7)]);
     } else if (p == P_VO_SHOUT) {
-        static const char *const SH[8] = {"OFF", "AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "MIX", "MINE"};
-        str_put(t, 12, SH[clamp(v, 0, 7)]);
+        static const char *const SH[7] = {"AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "KIT", "MINE"};
+        str_put(t, 12, SH[clamp(v, 0, 6)]);
     } else if (p == P_VO_EVERY) {
-        static const char *const EV[4] = {"2 AND 4", "1 BAR", "2 BARS", "4 BARS"};
-        str_put(t, 12, EV[clamp(v, 0, 3)]);
+        static const char *const EV[5] = {"OFF", "2 AND 4", "1 BAR", "2 BARS", "4 BARS"};
+        str_put(t, 12, EV[clamp(v, 0, 4)]);
     } else if (p == P_VO_PITCH) {
         t[0] = v < 12 ? '-' : '+';
         t[1] = (char)('0' + (v < 12 ? 12 - v : v - 12) / 10);
