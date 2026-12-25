@@ -254,6 +254,10 @@ static const ps_param_t PAR[P_NPARAMS] = {
     {"DENSITY", 0, 100, 50}, {"MUTATE", 0, 100, 50}, {"JUMP", 0, 100, 50}, {"HOLD", 0, 100, 30},
     {"TONE", 0, 100, 40}, {"DECAY", 0, 100, 35}, {"MOD", 0, 100, 0}, {"DRIVE", 0, 100, 50},
     {"RIFF", 0, 100, 50}, {"SWAP", 0, 100, 40}, {"DENSITY", 0, 100, 50}, {"MUTATE", 0, 100, 50},
+#if ROCKET_HITIGER
+    {"PROG", 0, 4, 1}, {"TURN", 0, 100, 50}, {"OCTAVE", 0, 2, 2}, {"STAB", 0, 100, 60},
+    {"LEVEL", 0, 100, 55}, {"CUTOFF", 0, 100, 40}, {"RESO", 0, 100, 65}, {"SPLASH", 0, 100, 45},
+#endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
 static const uint8_t BUILD_BARS[3] = {2, 4, 8};           /* P_BUILD_LEN */
@@ -1456,6 +1460,13 @@ static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar,
         s.r_t = 0.0f;
         s.r_v = six == 2u ? 1.0f : 0.6f;
     }
+#if ROCKET_HITIGER
+    if (six == 3u && bar >= 8u && par[P_HT_STAB] > 0 && s.out != 3u) {   /* STAB: each beat's last sixteenth */
+        s.c_t = 0.0f;
+        s.c_v = (float)par[P_HT_STAB] / 60.0f * (beat == 3u ? 1.0f : 0.8f);
+        ps_ui.hits[HIT_PERC]++;
+    }
+#endif
 }
 
 /* The lengths' sway: FILLS, BUILD and GAP give the usual length, DRIFT how often it is the next one down or up
@@ -1627,6 +1638,9 @@ static void turn_draw(const world_t *w, uint32_t rb)   /* a phrase begins: its e
     s.turn = (uint8_t)(1u + i);
 }
 
+#if ROCKET_HITIGER
+static int ht_oct_now;                 /* the bass's octave now (HITIGER's OCTAVE): 0 or 12 */
+#endif
 static void bass_note(const world_t *w, uint32_t span, int turn)   /* the bass strikes, its room span ticks; turn: semitones
                                                                     * up (a jump then not) */
 {
@@ -1639,9 +1653,131 @@ static void bass_note(const world_t *w, uint32_t span, int turn)   /* the bass s
         if (s.b_gate > most)
             s.b_gate = most;
     }
+#if ROCKET_HITIGER
+    s.b_inc = note_hz(m.root + s.lift + ht_oct_now + (turn ? turn : jump)) / PS_SR;
+#else
     s.b_inc = note_hz(m.root + s.lift + (turn ? turn : jump)) / PS_SR;
+#endif
     ps_ui.hits[HIT_BASS]++;
 }
+
+#if ROCKET_HITIGER
+/* ------------------------------------------- ROCKET HITIGER: the hi-tech engine's own (tools/make_puma.py hitiger) ---
+ * Heard in a hi-tech track taken apart (200 BPM, E Phrygian): the bass rolling on the sixteenths and turning up a
+ * semitone on each beat's last one, before the kick (now and then a little melody of its own: F-E-E, D-Eb-F); its root
+ * 8 bars on E, 8 on F#, a fourth up (A) through the build before a drop, walking (D, Eb, F#, G, F) through the break,
+ * where the kick is out and the bass stays; low in the hard parts, an octave up between; a stab on each beat's last
+ * sixteenth; the kick's fills at a phrase's end (dotted, eighths, stumbling, half); and acid splashes over it. */
+static const int8_t HT_PROG[5][4] = {{0, 0, 0, 0}, {0, 2, 0, 2}, {0, 3, 5, 3}, {0, -2, -4, -2}, {0, 1, 0, -1}};   /* 8 bars each */
+static const int8_t HT_WALK[8] = {-2, -1, -2, 2, -1, 0, 3, 1};    /* the break's, 4 bars each */
+static int ht_prog(uint32_t rb)        /* the semitones over the root now (PROG) */
+{
+    int k = clampi(par[P_HT_PROG], 0, 4);
+    if (!k)
+        return 0;
+    if (s.sec == SEC_BUILD)            /* the turn before the drop: a fourth up */
+        return 5;
+    if (s.sec == SEC_BREAK)
+        return HT_WALK[(s.sec_bar / 4u) % 8u];
+    return HT_PROG[k][(rb / 8u) % 4u];
+}
+static int ht_oct(uint32_t rb)
+{
+    int k = clampi(par[P_HT_OCT], 0, 2);
+    return k == 1 ? 12 : k == 2 && s.drops && (rb / 16u) % 2u == 1u ? 12 : 0;   /* (PHRASE: 16 bars low after a drop, 16 up) */
+}
+/* the bass's turns on the beats (TURN): up to 50, how many beats turn their last sixteenth up a semitone; over it, all
+ * of them, and more and more beats a cell of their own (the 2nd, 3rd and 4th sixteenths), the same for two bars */
+static const int8_t HT_MEL[8][3] = {{0, 0, 1}, {0, 0, 2}, {1, 0, 0}, {-2, -1, 1}, {0, 1, 0}, {0, 0, -1}, {3, 1, 0}, {0, 12, 0}};
+static int ht_turn(uint32_t rb, uint32_t beat, uint32_t t)
+{
+    int v = par[P_HT_TURN];
+    uint32_t six = t / 6u, at = (rb / 2u) * 8u + (rb & 1u) * 4u + beat, pick = 0;
+    float u;
+    if (v <= 0 || six == 0u || six > 3u)
+        return 0;
+    u = vary_u(at, 0x47A1u);
+    if (v <= 50)
+        return six == 3u && u * 50.0f < (float)v ? 1 : 0;
+    if (u * 100.0f < (float)(v - 50) * 2.0f)
+        pick = 1u + (uint32_t)(vary_u(at, 0x5EEDu) * 7.0f) % 7u;
+    return HT_MEL[pick][six - 1u];
+}
+static uint16_t ht_kmask;              /* the kick this bar, a bit a sixteenth (0: as ever) */
+static void ht_kfill_draw(uint32_t rb) /* a bar begins: the kick's fill at a 16-bar phrase's end (FILLS: how often) */
+{
+    static const uint16_t M[4] = {0x9999u, 0x5555u, 0x999Du, 0x0101u};   /* dotted, eighths, stumbling, half */
+    int f = clampi(par[P_FILLS], 0, 4);
+    ht_kmask = 0;
+    if (!f || s.sec != SEC_MAIN || rb < 16u || rb % 16u != 15u || vary_u(rb, 0xD077u) * 4.0f >= (float)f)
+        return;
+    ht_kmask = M[(uint32_t)(vary_u(rb, 0xD07Eu) * 4.0f) & 3u];
+}
+/* the acid voice (ACID): a saw through a resonant low-pass, its envelope opening it, an accent more, sliding now and
+ * then; a riff of two bars of sixteenths, a new one each phrase, in the world's (the song's) scale. SPLASH: more notes,
+ * accents, octave jumps, more of it into the echo */
+static struct { float ph, inc, inc_to, env, lp, bp, acc, amp; uint8_t on; } ac;
+static void ht_acid_step(uint32_t rb, uint32_t beat, uint32_t t)
+{
+    float spl = (float)par[P_AC_SPLASH] / 100.0f, dens = 0.22f + 0.6f * spl;
+    uint32_t q, k;
+    if (t % 6u || par[P_AC_LEVEL] <= 0)
+        return;
+    q = (rb % 2u) * 16u + beat * 4u + t / 6u;
+    k = q + (rb / 8u) * 64u + (uint32_t)world * 4096u;
+    if (s.sec == SEC_BUILD)
+        dens += 0.2f;
+    if (vary_u(k, 0xAC1Du) >= dens) {  /* a rest: the note before let go */
+        ac.on = 0;
+        return;
+    }
+    {
+        int deg = (int)(vary_u(k, 0xAC2Du) * 8.0f) - 1, oct = vary_u(k, 0xAC3Du) < 0.12f + 0.38f * spl ? 12 : 0;
+        int slide = ac.on && vary_u(k, 0xAC4Du) < 0.25f;
+        ac.inc_to = note_hz(m.root + s.lift + 24 + ln_scale_note(deg) + oct) / PS_SR;
+        if (!slide) {
+            ac.inc = ac.inc_to;
+            ac.env = 1.0f;
+            ac.acc = vary_u(k, 0xAC5Du) < 0.18f + 0.42f * spl ? 1.0f : 0.0f;
+        }
+        ac.on = 1;
+    }
+}
+static float ht_acid(void)             /* a sample of it */
+{
+    float x, fc, f, qd, y, cut = (float)par[P_AC_CUT] / 100.0f, res = (float)par[P_AC_RES] / 100.0f;
+    int i;
+    if (!ac.on && ac.amp < 0.0005f) {
+        ac.lp = ac.bp = 0.0f;
+        return 0.0f;
+    }
+    ac.amp += ((ac.on ? 1.0f : 0.0f) - ac.amp) * (ac.on ? 0.02f : 0.002f);
+    ac.inc += (ac.inc_to - ac.inc) * 0.0025f;   /* (a slide: ~10 ms) */
+    if ((ac.ph += ac.inc) >= 1.0f)
+        ac.ph -= 1.0f;
+    x = 2.0f * ac.ph - 1.0f;           /* the saw, its edge smoothed (polyBLEP) */
+    if (ac.ph < ac.inc) {
+        float u = ac.ph / ac.inc;
+        x -= u + u - u * u - 1.0f;
+    } else if (ac.ph > 1.0f - ac.inc) {
+        float u = (ac.ph - 1.0f) / ac.inc;
+        x -= u * u + u + u + 1.0f;
+    }
+    ac.env *= 1.0f - (7.0f + 6.0f * ac.acc) / PS_SR;   /* (~140 ms; an accent's quicker, higher) */
+    fc = 110.0f * fm_exp2f(cut * 5.2f + ac.env * (1.8f + 1.6f * ac.acc));
+    fc = fm_minf(fc, 0.11f * PS_SR);
+    f = 3.14159265f * fc / PS_SR;      /* (twice over a sample: a Chamberlin's, steady up there) */
+    qd = 2.0f - 1.9f * res;
+    for (i = 0; i < 2; i++) {
+        float hp = x - ac.lp - qd * ac.bp;
+        ac.bp += f * hp;
+        ac.lp += f * ac.bp;
+    }
+    y = ac.lp * (1.0f + 0.6f * ac.acc);
+    y = y / (1.0f + fm_fabsf(y));      /* (squelched a little) */
+    return y * ac.amp;
+}
+#endif
 
 static void step(const world_t *w)     /* a tick begins: what strikes on it */
 {
@@ -1662,6 +1798,9 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
         uint32_t q = s.sec == SEC_BUILD && build_len() ? (uint32_t)clampi((int)((s.sec_bar * 4u + beat) / build_len()), 0, 3)
                                                        : 0u;   /* (no build, no length: nothing divided by it) */
         s.lift = (int8_t)(s.sec == SEC_BUILD && s.bk == PS_BUILD_STAIRS ? 3u * q : 0u);
+#if ROCKET_HITIGER
+        s.lift = (int8_t)(s.lift + ht_prog(bar - s.origin));   /* (PROG) */
+#endif
         fx.auto_gate = (uint8_t)(s.sec == SEC_BUILD && s.bk == PS_BUILD_GATE && !build_breath(beat) &&
                                  !(build_end(beat) && (s.be == PS_END_TAPE || s.be == PS_END_REVERSE)) ? SL[q] : 0u);
         if (fx.auto_gate && s.tick % fx.auto_gate == 0u) {
@@ -1683,12 +1822,23 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
     on = groove || (build_grooves() && !build_breath(beat)) || (build_fake() && beat == 0u);   /* the kick and the bass */
     bass_rests = !on || fill_now(rb, beat) || s.fill_beat || (!groove && !filter_in(PART_BASS, beat));
     kick_rests = !on;
+#if ROCKET_HITIGER
+    if (s.sec == SEC_BREAK && !fill_now(rb, beat) && !s.fill_beat)   /* the break: the kick out, the bass stays */
+        bass_rests = 0;
+    if (t == 0u && beat == 0u) {
+        ht_kfill_draw(rb);
+        ht_oct_now = ht_oct(rb);
+    }
+#endif
     kf = beat == 3u ? kick_fill(rb) : KF_NONE;   /* a twist on the last beat: DOUBLE, ROLL */
     perc_step(w, t, beat, bar, rb, groove && bass_rests && kf != KF_ROLL);   /* (ROLL: the kick's the fill) */
     if (kf == KF_ROLL)
         bass_rests = 1;
     ev_step(w, t, rb, (uint32_t)((s.tick - s.origin * TPBAR) / 6u), (bar < 4u && !s.drops) || s.sec == SEC_BUILD);
     ln_step(w, t, bar, rb, (uint32_t)((s.tick - s.origin * TPBAR) / 6u));
+#if ROCKET_HITIGER
+    ht_acid_step(rb, beat, t);
+#endif
     if (t == 0u && beat == 0u && rb % 8u == 0u && groove) {   /* a phrase: the bass's shape, now and then another */
         uint32_t r = rnd() % 100u;
         s.pat = (uint8_t)(rb == 0u || r >= (uint32_t)(w->gallop + w->off) ? 0 : r < w->gallop ? 1 : 3);
@@ -1753,6 +1903,22 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
             bass_note(w, 12u, 0);
         return;
     }
+#if ROCKET_HITIGER
+    if (ht_kmask && groove) {          /* the kick's fill: its sixteenths the kick's, the others the bass's */
+        uint32_t q = beat * 4u + t / 6u;
+        if (t % 6u)
+            return;
+        if (ht_kmask >> q & 1u) {
+            if (!kick_rests) {
+                s.k_t = 0.0f;
+                s.k_ph = 0.0f;
+                ps_ui.hits[HIT_KICK]++;
+            }
+        } else if (!bass_rests)
+            bass_note(w, 6u, ht_turn(rb, beat, t));
+        return;
+    }
+#endif
     if (t == 0u || (t % 6u == 0u && kf != KF_NONE && kick_at(rb, beat, t))) {   /* (a twist's: its tick the kick's) */
         if (!kick_rests && kick_at(rb, beat, t)) {
             s.k_t = 0.0f;
@@ -1770,7 +1936,14 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
             return;
         if (w->skip && rnd() % 100u < w->skip)   /* a stutter: this one rests */
             return;
+#if ROCKET_HITIGER
+        {
+            int tn = bass_turn(rb, beat, t, pat);
+            bass_note(w, span, tn ? tn : ht_turn(rb, beat, t));
+        }
+#else
         bass_note(w, span, bass_turn(rb, beat, t, pat));
+#endif
     }
 }
 
@@ -2666,6 +2839,14 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 ll *= lg;
                 lr *= lg;
             }
+#if ROCKET_HITIGER
+            {   /* ACID: on the line's track, its splash into the echo */
+                float a = ht_acid() * (float)par[P_AC_LEVEL] / 100.0f * 0.4f * pg[PART_LINE];
+                ll += a;
+                lr += a;
+                send += a * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f);
+            }
+#endif
             {   /* the meters: each part's peak as heard (the percussion's before the riser joins it) */
                 float a = pg[PART_ATMOS];
                 pk[PART_KICK] = fm_maxf(pk[PART_KICK], fm_fabsf(kick_g * pg[PART_KICK] * s_kick));

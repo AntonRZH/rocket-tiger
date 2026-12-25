@@ -11,6 +11,7 @@
  * reads. Float only, no libm: fastmath.h. */
 #pragma once
 #include <stdint.h>
+#include "puma_cfg.h"
 
 #define PS_SR 44100.0f
 
@@ -63,6 +64,16 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
        P_LA_RIFF, P_LA_SWAP, P_LA_DENSITY, P_LA_MUTATE,      /* LINE SEQ on AUTO (STYLE): how often the riff, how
                                                               * often a phrase turns to the other; the line's and the
                                                               * riff's Density and Mutate, less or more (50: as theirs) */
+#if ROCKET_HITIGER
+       P_HT_PROG, P_HT_TURN, P_HT_OCT, P_HT_STAB,            /* HITIGER: the roots' progression (OFF, E-F#, E-G-A, E-D-C,
+                                                              * CHROMA), the bass turning on the beats (a semitone up
+                                                              * before the kick; over 50, a melody of its own), its
+                                                              * octave (LOW, HIGH, by the phrases), the stab before the
+                                                              * kick (each beat's last sixteenth) */
+       P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH,          /* ACID: the acid voice's level, its filter's cutoff and
+                                                              * resonance, its splash (how many notes, accents, octave
+                                                              * jumps, the echo) */
+#endif
        P_NPARAMS };
 typedef struct {
     const char *name;
