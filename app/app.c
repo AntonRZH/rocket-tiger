@@ -245,12 +245,15 @@ void app_init(void)
  * kick and the bass, ENV the percussion, the events and the atmos, LFO the line's four); EDIT the mix; FX the echo; GLO the global.
  * A button with two or three pages steps through them */
 #if ROCKET_HITIGER   /* (HITIGER: its page after GROOVE, ACID after LINE 2 SOUND, each in its button's turn) */
-enum { PG_MAIN, PG_GROOVE, PG_HITIGER, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE,
-       PG_LINE_SEQ, PG_LINE_B, PG_LINE_BS, PG_ACID, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
-static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "HITIGER", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PERC", "EVENTS",
-                                             "ATMOS", "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "ACID", "MIX", "ECHO", "GLOBAL"};
-static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_ENV, B_ENV, B_ENV, B_LFO, B_LFO,
-                                        B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_GLO};
+enum { PG_MAIN, PG_GROOVE, PG_HITIGER, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PLAY, PG_OSC, PG_FILT, PG_PERC,
+       PG_EVENTS, PG_ATMOS, PG_VOICE, PG_LINE, PG_LINE_SEQ, PG_LINE_B, PG_LINE_BS, PG_ACID, PG_STORY, PG_MIX, PG_ECHO, PG_XY,
+       PG_GLOBAL, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "HITIGER", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PLAY",
+                                             "OSC", "FILTER", "PERC", "EVENTS", "ATMOS", "VOICE", "LINE", "LINE SEQ", "LINE 2",
+                                             "LINE 2 SOUND", "ACID", "STORY", "MIX", "ECHO", "XY", "GLOBAL"};
+/* (SEL: the kick, the bass, the keys' synth: PLAY, OSC, FILTER; ENV: the percussion's, VOICE's shouts; FX: the echo, the XY) */
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_ENV,
+                                        B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_FX, B_GLO};
 #else
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
        PG_LINE_B, PG_LINE_BS, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
@@ -270,12 +273,20 @@ static const int8_t TRACK_LEVEL[NTRACK] = {P_KICK_LEVEL, P_BASS_LEVEL, P_PERC_LE
 static const int8_t TRACK_SEND[NTRACK] = {-1, -1, P_PERC_SEND, P_EV_ECHO, P_ATMOS_WASH, P_LINE_SEND};
 static uint8_t mix_track;                /* MIX's K1: the track K2 and K3 act on */
 /* the performance's keys (ECHO), and the parts muted (ECHO's black keys, MIX's K4) */
-enum { ROLE_EVENT, ROLE_FX, ROLE_BLACK };
+enum { ROLE_EVENT, ROLE_FX, ROLE_BLACK, ROLE_HT };
 static struct {
     uint8_t role[NKEYS];                 /* what a key does, as it was pressed */
+    uint8_t htnote[NKEYS];               /* (HITIGER) the note a key struck the synth with */
+    int8_t htoct;                        /* (HITIGER) the synth's octave on the keys: -4 .. +5, ten octaves */
+    uint8_t touch, quad_rep;             /* (HITIGER) the phone's finger on the XY pad; QUAD's repeat on */
     uint16_t fx_held;
     uint8_t muted;                       /* as the UI asked (the engine's is ps_ui.muted) */
 } pf;
+#if ROCKET_HITIGER
+static void ht_preset_apply(int k);
+static void ht_age_ui(void);
+static uint32_t ht_touched[5];
+#endif
 /* a page's knobs: K1..K4's parameters (P_*; -1 none) */
 static int page_par(int p, int k)
 {
@@ -290,18 +301,30 @@ static int page_par(int p, int k)
         {-1, -1, -1, -1},                                /* AUTO: K1 on, K2 the set's minutes, K3 its seed, K4 PERFORM */
         {P_KICK_TUNE, P_KICK_DRIVE, P_KICK_PUNCH, P_KICK_DECAY},   /* (the levels and the sends: MIX's) */
         {P_BASS_BITE, P_BASS_DECAY, P_BASS_LEN, P_BASS_DRIVE},   /* (as LINE's) */
+#if ROCKET_HITIGER
+        {P_PL_INST, P_PL_PRESET, P_PL_GLIDE, P_PL_LEVEL},   /* PLAY: what the keys play, the preset, glide, level */
+        {P_SY_WAVE, P_SY_DETUNE, P_SY_FOLD, P_SY_DRIVE},   /* OSC: each a pair either side of the middle */
+        {P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY},        /* FILTER */
+#endif
         {P_HATS, P_PERC_OPEN, P_CLAP, P_HAT_TONE},   /* (TONE: all of it, the clap's too) */
         {P_EV_DENSITY, P_EV_RUNS, P_EV_PITCH, P_EV_SPREAD},
         {P_ATMOS_COLOUR, P_ATMOS_AIR, P_ATMOS_MOTION, P_ATMOS_DEPTH},
+#if ROCKET_HITIGER
+        {P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH},  /* VOICE: the shouts in the clap's place */
+#endif
         {P_LINE_BITE, P_LINE_DECAY, P_LINE_LEN, P_LINE_DRIVE},
         {P_LINE_DENSITY, P_LINE_MUTATE, P_LINE_RANGE, P_LINE_SLIDE},
         {P_LB_MODE, P_LB_LEVEL, P_LB_OCT, P_LB_DENSITY},   /* LINE 2: the line's second voice */
         {P_LB_TONE, P_LB_DECAY, P_LB_MOD, P_LB_DRIVE},   /* LINE 2 SOUND: its sound */
 #if ROCKET_HITIGER
         {P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH},   /* ACID: the acid voice */
+        {P_ST_AGE, P_ST_DEPTH, P_ST_ARC, P_ST_MELODY},   /* STORY: the resting parts' fading, the long story */
 #endif
         {-1, -1, -1, -1},                                /* MIX: K1 the track, K2 its level, K3 its send, K4 its mute */
         {P_ECHO_FB, P_ECHO_TONE, P_ECHO_TIME, P_ECHO_LEVEL},
+#if ROCKET_HITIGER
+        {P_XY_X, P_XY_Y, P_XY_MODE, P_XY_AMT},           /* XY: the pad on the knobs (the phone's when it is there) */
+#endif
         {-1, -1, -1, -1},
     };
     static const int8_t RIFF[4] = {P_RF_DENSITY, P_RF_MUTATE, P_RF_JUMP, P_RF_HOLD};   /* LINE SEQ on a riff */
@@ -522,6 +545,44 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
     } else if (p == P_HT_OCT) {
         static const char *const OC[3] = {"LOW", "HIGH", "PHRASE"};
         str_put(t, 12, OC[clamp(v, 0, 2)]);
+    } else if (p == P_PL_INST) {
+        static const char *const IN[6] = {"EVENTS", "LEAD", "ACID", "ZAP", "BASS KEY", "VOICE"};
+        str_put(t, 12, IN[clamp(v, 0, 5)]);
+    } else if (p == P_PL_PRESET) {
+        static const char *const PRE[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
+        str_put(t, 12, PRE[clamp(v, 0, 7)]);
+    } else if (p == P_VO_SHOUT) {
+        static const char *const SH[7] = {"OFF", "AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "MIX"};
+        str_put(t, 12, SH[clamp(v, 0, 6)]);
+    } else if (p == P_VO_EVERY) {
+        static const char *const EV[4] = {"2 AND 4", "1 BAR", "2 BARS", "4 BARS"};
+        str_put(t, 12, EV[clamp(v, 0, 3)]);
+    } else if (p == P_VO_PITCH) {
+        t[0] = v < 12 ? '-' : '+';
+        t[1] = (char)('0' + (v < 12 ? 12 - v : v - 12) / 10);
+        t[2] = (char)('0' + (v < 12 ? 12 - v : v - 12) % 10);
+        t[3] = 0;
+    } else if (p == P_ST_AGE) {
+        static const char *const AG[4] = {"OFF", "16 BARS", "32 BARS", "64 BARS"};
+        str_put(t, 12, AG[clamp(v, 0, 3)]);
+    } else if (p == P_ST_ARC) {
+        static const char *const AR[4] = {"16 BARS", "32 BARS", "64 BARS", "128 BARS"};
+        str_put(t, 12, AR[clamp(v, 0, 3)]);
+    } else if (p == P_XY_MODE) {
+        static const char *const XM[4] = {"FILTER", "QUAD", "PITCH", "BUILD"};
+        str_put(t, 12, XM[clamp(v, 0, 3)]);
+    } else if (p == P_SY_WAVE || p == P_SY_FOLD || p == P_SY_DRIVE || p == P_SY_ENV) {
+        static const char *const L[4] = {"SUB ", "FOLD ", "DRIVE ", "FILT "}, *const R[4] = {"FM ", "SYNC ", "CRUSH ", "ZAP "};
+        int i = p == P_SY_WAVE ? 0 : p == P_SY_FOLD ? 1 : p == P_SY_DRIVE ? 2 : 3, a = v < 50 ? (50 - v) * 2 : (v - 50) * 2;
+        uint32_t n = v == 50 ? str_put(t, 12, "CLEAN") : str_put(t, 12, v < 50 ? L[i] : R[i]);
+        if (v != 50) {
+            if (a >= 100)
+                t[n++] = '1';
+            if (a >= 10)
+                t[n++] = (char)('0' + a / 10 % 10);
+            t[n++] = (char)('0' + a % 10);
+            t[n] = 0;
+        }
     }
 #endif
     else if (p >= P_BREAKS && p <= P_GAP && ps_phase_name(p, v))
@@ -687,6 +748,44 @@ static int knob_step(uint32_t since, int32_t d, int range)
     return step;
 }
 
+#if ROCKET_HITIGER
+/* AGE: when each group's knobs (or the synth's keys) were last touched; resting past AGE's bars, it sinks and fades */
+static uint32_t ht_touched[5];
+static void ht_touch_page(int page)
+{
+    int g = page == PG_PLAY || page == PG_OSC || page == PG_FILT ? 0 : page == PG_ACID ? 1
+          : page >= PG_LINE && page <= PG_LINE_BS ? 2 : page == PG_EVENTS ? 3 : page == PG_ATMOS ? 4 : -1;
+    if (g >= 0)
+        ht_touched[g] = plat_ms();
+}
+static void ht_age_ui(void)
+{
+    static uint32_t last;
+    uint32_t now = plat_ms(), bar_ms = (uint32_t)(240000 / (ps_bpm() > 60 ? ps_bpm() : 200)), rest;
+    int g, age = set.par[P_ST_AGE];
+    if (now - last < 100u)
+        return;
+    last = now;
+    rest = age ? 16u << (age - 1) : 0u;
+    for (g = 0; g < 5; g++) {
+        float bars = (float)(now - ht_touched[g]) / (float)bar_ms, a = age ? (bars - (float)rest) / 16.0f : 0.0f;
+        if (!ps_playing())
+            ht_touched[g] = now;       /* (resting: no age) */
+        ps_ht_age(g, a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a);
+    }
+}
+static void ht_preset_apply(int k)       /* a preset: OSC's and FILTER's eight knobs set */
+{
+    static const uint8_t P[8] = {P_SY_WAVE, P_SY_DETUNE, P_SY_FOLD, P_SY_DRIVE, P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY};
+    const int8_t *v = ps_ht_preset(k);
+    int i;
+    for (i = 0; i < 8; i++) {
+        set.par[P[i]] = v[i];
+        ps_set(P[i], v[i]);
+    }
+}
+static const char *const HT_PRE_NAME[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
+#endif
 static void knob_turn(int k, int32_t d)
 {
     int page = ui.page;
@@ -697,6 +796,9 @@ static void knob_turn(int k, int32_t d)
         return;
     ui.turned_at[k] = plat_ms();
     ui.redraw = 1;
+#if ROCKET_HITIGER
+    ht_touch_page(page);
+#endif
     if (page == PG_GLOBAL) {
         if (k == 0)
             set.lights = (uint8_t)clamp(set.lights + d, 0, 2);
@@ -785,6 +887,10 @@ static void knob_turn(int k, int32_t d)
         ps_set(p, (int)v);
         if (p == P_ATMOS_LEVEL)
             hd_hand_part(PART_ATMOS);    /* (its fader the hand's) */
+#if ROCKET_HITIGER
+        if (p == P_PL_PRESET)
+            ht_preset_apply((int)v);
+#endif
     }
     set_dirty = 1;
     knob_value(page, k, t, &pos, &span);
@@ -864,6 +970,16 @@ static int grid_mode(void);
 
 static void key_down(int k, int vel)
 {
+#if ROCKET_HITIGER
+    if (!grid_mode() && set.par[P_PL_INST] >= 1) {   /* PLAY: the keys the synth's (or the track's key, or the shouts) */
+        int n = clamp(53 + k + 12 * pf.htoct, 0, 127);
+        pf.role[k] = ROLE_HT;
+        pf.htnote[k] = (uint8_t)n;
+        ht_touched[0] = plat_ms();
+        ps_ht_note(n, vel, 1);
+        return;
+    }
+#endif
     if (!grid_mode()) {
         pf.role[k] = ROLE_EVENT;
         hd_hand_key();
@@ -925,6 +1041,12 @@ static void key_down(int k, int vel)
 
 static void key_up(int k)
 {
+#if ROCKET_HITIGER
+    if (pf.role[k] == ROLE_HT) {
+        ps_ht_note(pf.htnote[k], 0, 0);
+        return;
+    }
+#endif
     if (pf.role[k] == ROLE_EVENT)
         ps_key(k, 0, 0);
     else if (pf.role[k] == ROLE_FX) {
@@ -946,6 +1068,44 @@ static void key_up(int k)
 /* MIDI in (always), from USB and the TRS jack: a note throws an event as its key
  * would (folded by octaves into the keys' F3..G5); start, continue and stop play and rest (start from the top); a
  * clock's tempo is followed (its beats' length, smoothed) until the clock stops for half a second */
+#if ROCKET_HITIGER
+/* the phone's controllers (FM1 Pocket's profile for HITIGER): 12 X, 13 Y, 14 the XY's mode, 15 the finger on it; 74 and
+ * 71 the keys' synth's cutoff and resonance, 1 its WAVE (FM to the right), 73 its ENV; 16 and 17 ACID's cutoff and
+ * resonance; 18 what the keys play, 19 the preset; 20 the shout */
+static void ht_cc(int cc, int v)
+{
+    static const struct { uint8_t cc, p; } MAP[] = {{12, P_XY_X}, {13, P_XY_Y}, {14, P_XY_MODE}, {74, P_SY_CUT}, {71, P_SY_RES},
+        {1, P_SY_WAVE}, {73, P_SY_ENV}, {16, P_AC_CUT}, {17, P_AC_RES}, {18, P_PL_INST}, {19, P_PL_PRESET}, {20, P_VO_SHOUT}};
+    unsigned i;
+    if (cc == 15) {
+        pf.touch = v > 0;
+        ps_ht_xy_touch(v > 0);
+        return;
+    }
+    for (i = 0; i < sizeof MAP / sizeof MAP[0]; i++)
+        if (MAP[i].cc == cc) {
+            const ps_param_t *pi = ps_param(MAP[i].p);
+            int val = cc == 1 ? 50 + v * 50 / 127 : pi->lo + (v * (pi->hi - pi->lo + 1)) / 128;
+            val = clamp(val, pi->lo, pi->hi);
+            if (set.par[MAP[i].p] == val)
+                return;
+            set.par[MAP[i].p] = (int16_t)val;
+            ps_set(MAP[i].p, val);
+            if (MAP[i].p == P_PL_PRESET)
+                ht_preset_apply(val);
+            ui.redraw = 1;
+            return;
+        }
+}
+static void ht_xy_ui(void)               /* QUAD's top left: the 1/8 repeat on while the finger (or AMOUNT) is there */
+{
+    int on = set.par[P_XY_MODE] == 1 && (pf.touch || set.par[P_XY_AMT] > 50) && set.par[P_XY_X] < 40 && set.par[P_XY_Y] > 60;
+    if (on != pf.quad_rep) {
+        pf.quad_rep = (uint8_t)on;
+        ps_fx(2, on);                    /* (the 1/8 repeat: the REPEAT row's third) */
+    }
+}
+#endif
 static struct {
     uint32_t down;                       /* the keys a note holds */
     uint32_t last_t24, beat_t24;         /* the last clock's time; a beat's length (t24 ticks, smoothed) */
@@ -990,6 +1150,12 @@ static void midi_poll(void)
         } else if (st == 0xFCu) {        /* stop */
             boot_hold = 0;
             ps_play(0);
+#if ROCKET_HITIGER
+        } else if ((st & 0xF0u) == 0xB0u) {   /* a controller: the phone's XY pad and knobs */
+            ht_cc((int)d1, (int)d2);
+        } else if ((st & 0xE0u) == 0x80u && set.par[P_PL_INST] >= 1) {   /* a note: the synth's, all ten octaves */
+            ps_ht_note((int)d1, (int)d2, (st & 0xF0u) == 0x90u && d2);
+#endif
         } else if ((st & 0xE0u) == 0x80u) {   /* a note on or off, any channel */
             int k = (int)d1 - 53;
             while (k < 0)
@@ -1075,6 +1241,10 @@ static void input(void)
     int32_t e;
     touch_poll();                            /* the sensed keys' presses, velocities and pressure */
     midi_poll();
+#if ROCKET_HITIGER
+    ht_xy_ui();
+    ht_age_ui();
+#endif
     keys = touch_keys();
     down = btn & ~ui.btn;
     up = ui.btn & ~btn;
@@ -1147,6 +1317,21 @@ static void input(void)
         }
         app_say("REC", st == 2 ? t : st == 1 ? "OFF" : "NEXT BAR");
     }
+#if ROCKET_HITIGER
+    if ((down & 1u << B_LFO) && (ui.page == PG_ACID || ui.page == PG_STORY)) {   /* LFO on ACID, STORY: tap or hold */
+        ui.lfo_at = plat_ms();
+        ui.lfo_wait = 2;
+        down &= ~(1u << B_LFO);
+    }
+    if (ui.lfo_wait == 2 && (btn & 1u << B_LFO) && plat_ms() - ui.lfo_at >= 500u) {   /* held: the story's next chapter */
+        ui.lfo_wait = 0;
+        ps_ht_chapter();
+        app_say("STORY", "NEXT CHAPTER");
+    } else if (ui.lfo_wait == 2 && (up & 1u << B_LFO)) {
+        ui.lfo_wait = 0;
+        page_button(B_LFO);
+    }
+#endif
     if ((down & 1u << B_LFO) && ui.page >= PG_LINE && ui.page <= PG_LINE_BS) {   /* LFO on LINE: tap or hold */
         ui.lfo_at = plat_ms();
         ui.lfo_wait = 1;
@@ -1189,6 +1374,15 @@ static void input(void)
         int n = PS_NLBTYPE, c = (ps_line_b_type_now() + (int)e % n + n) % n;
         ps_line_b_type(c);
         app_say("LINE 2", ps_line_b_type_name(c));
+#if ROCKET_HITIGER
+    } else if (e != 0 && (ui.page == PG_PLAY || ui.page == PG_OSC || ui.page == PG_FILT)) {   /* the synth's: its preset */
+        int c = (set.par[P_PL_PRESET] + (int)e % 8 + 8) % 8;
+        set.par[P_PL_PRESET] = (int16_t)c;
+        ps_set(P_PL_PRESET, c);
+        ht_preset_apply(c);
+        set_dirty = 1;
+        app_say("PRESET", HT_PRE_NAME[c]);
+#endif
     } else if (e != 0 && algo_part() >= 0) {      /* a part's page: its type */
         int part = algo_part(), n = ps_ntypes(part);
         if (n > 1) {
@@ -1202,6 +1396,16 @@ static void input(void)
         app_say(e > 0 ? "KIT" : ps_ui.kit_depth ? "KIT BACK" : "KIT", e > 0 || ps_ui.kit_depth ? "NEXT BAR" : "NONE BEFORE");
     } else if (e != 0)                             /* GLOBAL: none */
         app_say("NO ALGO", "");
+#if ROCKET_HITIGER
+    if ((down & (1u << B_OCTDN | 1u << B_OCTUP)) && set.par[P_PL_INST] >= 1) {   /* the synth's: ten octaves */
+        char t[4];
+        pf.htoct = (int8_t)clamp(pf.htoct + (down & 1u << B_OCTUP ? 1 : 0) - (down & 1u << B_OCTDN ? 1 : 0), -4, 5);
+        t[0] = pf.htoct < 0 ? '-' : '+';
+        t[1] = (char)('0' + (pf.htoct < 0 ? -pf.htoct : pf.htoct));
+        t[2] = 0;
+        app_say("SYNTH OCTAVE", pf.htoct ? t : "0");
+    } else
+#endif
     if (down & (1u << B_OCTDN | 1u << B_OCTUP)) {
         char t[4];
         ui.oct = (int8_t)clamp(ui.oct + (down & 1u << B_OCTUP ? 1 : 0) - (down & 1u << B_OCTDN ? 1 : 0), -1, 2);
