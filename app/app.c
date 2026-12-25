@@ -249,14 +249,14 @@ void app_init(void)
  * kick and the bass, ENV the percussion, the events and the atmos, LFO the line's four); EDIT the mix; FX the echo; GLO the global.
  * A button with two or three pages steps through them */
 #if ROCKET_HITIGER   /* (HITIGER: its page after GROOVE, ACID after LINE 2 SOUND, each in its button's turn) */
-enum { PG_MAIN, PG_GROOVE, PG_HITIGER, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PLAY, PG_OSC, PG_FILT, PG_PERC,
-       PG_EVENTS, PG_ATMOS, PG_VOICE, PG_LINE, PG_LINE_SEQ, PG_LINE_B, PG_LINE_BS, PG_ACID, PG_STORY, PG_MIX, PG_ECHO, PG_XY,
+enum { PG_MAIN, PG_GROOVE, PG_HITIGER, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PLAY, PG_OSC, PG_FILT, PG_BEND1, PG_PERC,
+       PG_EVENTS, PG_ATMOS, PG_BEND2, PG_LINE, PG_LINE_SEQ, PG_LINE_B, PG_LINE_BS, PG_ACID, PG_STORY, PG_MIX, PG_ECHO, PG_XY,
        PG_GLOBAL, NPAGE };
 static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "HITIGER", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PLAY",
-                                             "OSC", "FILTER", "PERC", "EVENTS", "ATMOS", "VOICE", "LINE", "LINE SEQ", "LINE 2",
+                                             "OSC", "FILTER", "BEND 1", "PERC", "EVENTS", "ATMOS", "BEND 2", "LINE", "LINE SEQ", "LINE 2",
                                              "LINE 2 SOUND", "ACID", "STORY", "MIX", "ECHO", "XY", "GLOBAL"};
-/* (SEL: the kick, the bass, the keys' synth: PLAY, OSC, FILTER; ENV: the percussion's, VOICE's shouts; FX: the echo, the XY) */
-static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_ENV,
+/* (SEL: the kick, the bass, the keys' synth: PLAY, OSC, FILTER; BEND 1 and 2 the instruments' waves bent; ENV: the percussion's; FX: the echo, the XY) */
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_ENV,
                                         B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_FX, B_GLO};
 #else
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
@@ -309,13 +309,13 @@ static int page_par(int p, int k)
         {P_PL_INST, P_PL_PRESET, P_PL_GLIDE, P_PL_LEVEL},   /* PLAY: what the keys play, the preset, glide, level */
         {P_SY_WAVE, P_SY_DETUNE, P_SY_FOLD, P_SY_DRIVE},   /* OSC: each a pair either side of the middle */
         {P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY},        /* FILTER */
+        {P_BD_KICK, P_BD_BASS, P_BD_SYN, P_BD_ACID},       /* BEND 1: each a pair: left FOLD, right BUBBLE (on the LFO) */
 #endif
         {P_HATS, P_PERC_OPEN, P_CLAP, P_HAT_TONE},   /* (TONE: all of it, the clap's too) */
         {P_EV_DENSITY, P_EV_RUNS, P_EV_PITCH, P_EV_SPREAD},
         {P_ATMOS_COLOUR, P_ATMOS_AIR, P_ATMOS_MOTION, P_ATMOS_DEPTH},
 #if ROCKET_HITIGER
-        {P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH},  /* VOICE: the shouts' track: its sound (KIT: a sound a key), the
-                                                            * auto shouts in the clap's place, level, pitch */
+        {P_BD_PERC, P_BD_EV, P_BD_ATMOS, P_BD_LINE},       /* BEND 2: the percussion's, the events', the atmos's, the line's */
 #endif
         {P_LINE_BITE, P_LINE_DECAY, P_LINE_LEN, P_LINE_DRIVE},
         {P_LINE_DENSITY, P_LINE_MUTATE, P_LINE_RANGE, P_LINE_SLIDE},
@@ -551,22 +551,23 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         static const char *const OC[3] = {"LOW", "HIGH", "PHRASE"};
         str_put(t, 12, OC[clamp(v, 0, 2)]);
     } else if (p == P_PL_INST) {
-        static const char *const IN[6] = {"EVENTS", "LEAD", "ACID", "ZAP", "BASS KEY", "VOICE"};
-        str_put(t, 12, IN[clamp(v, 0, 5)]);
+        static const char *const IN[5] = {"EVENTS", "LEAD", "ACID", "ZAP", "BASS KEY"};
+        str_put(t, 12, IN[clamp(v, 0, 4)]);
     } else if (p == P_PL_PRESET) {
         static const char *const PRE[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
         str_put(t, 12, PRE[clamp(v, 0, 7)]);
-    } else if (p == P_VO_SHOUT) {
-        static const char *const SH[7] = {"AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "KIT", "MINE"};
-        str_put(t, 12, SH[clamp(v, 0, 6)]);
-    } else if (p == P_VO_EVERY) {
-        static const char *const EV[5] = {"OFF", "2 AND 4", "1 BAR", "2 BARS", "4 BARS"};
-        str_put(t, 12, EV[clamp(v, 0, 4)]);
-    } else if (p == P_VO_PITCH) {
-        t[0] = v < 12 ? '-' : '+';
-        t[1] = (char)('0' + (v < 12 ? 12 - v : v - 12) / 10);
-        t[2] = (char)('0' + (v < 12 ? 12 - v : v - 12) % 10);
-        t[3] = 0;
+    } else if (p == P_BD_KICK || p == P_BD_BASS || p == P_BD_SYN || p == P_BD_ACID || p == P_BD_PERC || p == P_BD_EV ||
+               p == P_BD_ATMOS || p == P_BD_LINE) {   /* BEND: FOLD 40 .. CLEAN .. BUBBLE 40 */
+        int a = v < 50 ? (50 - v) * 2 : (v - 50) * 2;
+        uint32_t n = v == 50 ? str_put(t, 12, "CLEAN") : str_put(t, 12, v < 50 ? "FOLD " : "BUBBLE ");
+        if (v != 50) {
+            if (a >= 100)
+                t[n++] = '1';
+            if (a >= 10)
+                t[n++] = (char)('0' + a / 10 % 10);
+            t[n++] = (char)('0' + a % 10);
+            t[n] = 0;
+        }
     } else if (p == P_ST_AGE) {
         static const char *const AG[4] = {"OFF", "16 BARS", "32 BARS", "64 BARS"};
         str_put(t, 12, AG[clamp(v, 0, 3)]);
@@ -576,9 +577,10 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
     } else if (p == P_XY_MODE) {
         static const char *const XM[4] = {"FILTER", "QUAD", "PITCH", "BUILD"};
         str_put(t, 12, XM[clamp(v, 0, 3)]);
-    } else if (p == P_SY_WAVE || p == P_SY_FOLD || p == P_SY_DRIVE || p == P_SY_ENV) {
-        static const char *const L[4] = {"SUB ", "FOLD ", "DRIVE ", "FILT "}, *const R[4] = {"FM ", "SYNC ", "CRUSH ", "ZAP "};
-        int i = p == P_SY_WAVE ? 0 : p == P_SY_FOLD ? 1 : p == P_SY_DRIVE ? 2 : 3, a = v < 50 ? (50 - v) * 2 : (v - 50) * 2;
+    } else if (p == P_SY_WAVE || p == P_SY_FOLD || p == P_SY_DRIVE || p == P_SY_ENV || p == P_SY_DETUNE) {
+        static const char *const L[5] = {"SUB ", "FOLD ", "DRIVE ", "FILT ", "SPREAD "},
+                                 *const R[5] = {"FM ", "SYNC ", "CRUSH ", "ZAP ", "BREATHE "};
+        int i = p == P_SY_WAVE ? 0 : p == P_SY_FOLD ? 1 : p == P_SY_DRIVE ? 2 : p == P_SY_ENV ? 3 : 4, a = v < 50 ? (50 - v) * 2 : (v - 50) * 2;
         uint32_t n = v == 50 ? str_put(t, 12, "CLEAN") : str_put(t, 12, v < 50 ? L[i] : R[i]);
         if (v != 50) {
             if (a >= 100)
@@ -758,7 +760,7 @@ static int knob_step(uint32_t since, int32_t d, int range)
 static uint32_t ht_touched[5];
 static void ht_touch_page(int page)
 {
-    int g = page == PG_PLAY || page == PG_OSC || page == PG_FILT ? 0 : page == PG_ACID ? 1
+    int g = page == PG_PLAY || page == PG_OSC || page == PG_FILT || page == PG_BEND1 ? 0 : page == PG_ACID ? 1
           : page >= PG_LINE && page <= PG_LINE_BS ? 2 : page == PG_EVENTS ? 3 : page == PG_ATMOS ? 4 : -1;
     if (g >= 0)
         ht_touched[g] = plat_ms();
@@ -976,7 +978,7 @@ static int grid_mode(void);
 static void key_down(int k, int vel)
 {
 #if ROCKET_HITIGER
-    if (!grid_mode() && set.par[P_PL_INST] >= 1) {   /* PLAY: the keys the synth's (or the track's key, or the shouts) */
+    if (!grid_mode() && set.par[P_PL_INST] >= 1) {   /* PLAY: the keys the synth's (or the track's key) */
         int n = clamp(53 + k + 12 * pf.htoct, 0, 127);
         pf.role[k] = ROLE_HT;
         pf.htnote[k] = (uint8_t)n;
@@ -1076,11 +1078,11 @@ static void key_up(int k)
 #if ROCKET_HITIGER
 /* the phone's controllers (FM1 Pocket's profile for HITIGER): 12 X, 13 Y, 14 the XY's mode, 15 the finger on it; 74 and
  * 71 the keys' synth's cutoff and resonance, 1 its WAVE (FM to the right), 73 its ENV; 16 and 17 ACID's cutoff and
- * resonance; 18 what the keys play, 19 the preset; 20 the shout */
+ * resonance; 18 what the keys play, 19 the preset; 20 the synth's BEND */
 static void ht_cc(int cc, int v)
 {
     static const struct { uint8_t cc, p; } MAP[] = {{12, P_XY_X}, {13, P_XY_Y}, {14, P_XY_MODE}, {74, P_SY_CUT}, {71, P_SY_RES},
-        {1, P_SY_WAVE}, {73, P_SY_ENV}, {16, P_AC_CUT}, {17, P_AC_RES}, {18, P_PL_INST}, {19, P_PL_PRESET}, {20, P_VO_SHOUT}};
+        {1, P_SY_WAVE}, {73, P_SY_ENV}, {16, P_AC_CUT}, {17, P_AC_RES}, {18, P_PL_INST}, {19, P_PL_PRESET}, {20, P_BD_SYN}};
     unsigned i;
     if (cc == 15) {
         pf.touch = v > 0;
