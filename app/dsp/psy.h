@@ -77,21 +77,22 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
                                                               * track's key, VOICE: the shouts), the synth's preset, the
                                                               * glide, the keys' synth's level */
        P_SY_WAVE, P_SY_DETUNE, P_SY_FOLD, P_SY_DRIVE,        /* OSC (each a pair either side of the middle): WAVE (left a
-                                                              * sub octave in, right FM), DETUNE (the three saws spread),
+                                                              * sub octave in, right FM), DETUNE (left the three saws spread, right spread and breathing on the LFO),
                                                               * FOLD (left the wave folded, right hard sync), DRIVE (left
                                                               * driven, right crushed) */
        P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY,             /* FILTER: the keys' synth's cutoff, resonance, ENV (left the
                                                               * filter's envelope, right the pitch's: a zap), the decay */
-       P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH,       /* VOICE, the shouts' own track: SOUND (AUM, EEE-AAA, RAAA,
-                                                              * TAAA, HA-HA, KIT: a sound a key, MINE), EVERY (the auto
-                                                              * shout in the clap's place: OFF, 2 AND 4, 1, 2, 4 bars),
-                                                              * its level, its pitch */
+       P_BD_KICK, P_BD_BASS, P_BD_SYN, P_BD_ACID,            /* BEND 1: each a pair either side of the middle: left FOLD
+                                                              * (the wave folded, swelling on a slow LFO), right BUBBLE
+                                                              * (a resonant band on an LFO quickening as it goes up) */
        P_XY_X, P_XY_Y, P_XY_MODE, P_XY_AMT,                  /* XY: the pad (the phone's, or these knobs): X, Y, its mode
                                                               * (FILTER, QUAD, PITCH, BUILD), how much */
        P_ST_AGE, P_ST_DEPTH, P_ST_ARC, P_ST_MELODY,          /* STORY: AGE (a part whose knobs rest this many bars sinks
                                                               * into its echo and fades; a turn brings it back: OFF, 16,
                                                               * 32, 64), the long story's DEPTH, its ARC (16 .. 128 bars: up to a peak, down),
                                                               * MELODY (how much the riff takes from the pattern's) */
+       P_BD_PERC, P_BD_EV, P_BD_ATMOS, P_BD_LINE,            /* BEND 2: the same for the percussion, the events, the
+                                                              * atmos, the line (and LINE 2) */
 #endif
        P_NPARAMS };
 #if ROCKET_HITIGER

@@ -257,12 +257,13 @@ static const ps_param_t PAR[P_NPARAMS] = {
 #if ROCKET_HITIGER
     {"PROG", 0, 4, 1}, {"TURN", 0, 100, 60}, {"OCTAVE", 0, 2, 2}, {"STAB", 0, 100, 70},
     {"LEVEL", 0, 100, 75}, {"CUTOFF", 0, 100, 35}, {"RESO", 0, 100, 85}, {"SPLASH", 0, 100, 70},
-    {"INSTR", 0, 5, 1}, {"PRESET", 0, 7, 0}, {"GLIDE", 0, 100, 20}, {"LEVEL", 0, 100, 70},
-    {"WAVE", 0, 100, 50}, {"DETUNE", 0, 100, 65}, {"FOLD", 0, 100, 50}, {"DRIVE", 0, 100, 40},
+    {"INSTR", 0, 4, 1}, {"PRESET", 0, 7, 0}, {"GLIDE", 0, 100, 20}, {"LEVEL", 0, 100, 70},
+    {"WAVE", 0, 100, 50}, {"DETUNE", 0, 100, 17}, {"FOLD", 0, 100, 50}, {"DRIVE", 0, 100, 40},
     {"CUTOFF", 0, 100, 70}, {"RESO", 0, 100, 30}, {"ENV", 0, 100, 35}, {"DECAY", 0, 100, 50},
-    {"SOUND", 0, 6, 5}, {"EVERY", 0, 4, 3}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
+    {"KICK", 0, 100, 50}, {"BASS", 0, 100, 50}, {"SYNTH", 0, 100, 50}, {"ACID", 0, 100, 50},
     {"X", 0, 100, 50}, {"Y", 0, 100, 50}, {"MODE", 0, 3, 0}, {"AMOUNT", 0, 100, 0},
     {"AGE", 0, 3, 2}, {"DEPTH", 0, 100, 60}, {"ARC", 0, 3, 1}, {"MELODY", 0, 100, 60},
+    {"PERC", 0, 100, 50}, {"EVENTS", 0, 100, 50}, {"ATMOS", 0, 100, 50}, {"LINE", 0, 100, 50},
 #endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
@@ -1434,9 +1435,6 @@ static void build_step(uint32_t t, uint32_t beat)
 
 /* bar: since PLAY (the parts come in over the first bars); rb: since the last drop (the phrases) */
 #if ROCKET_HITIGER
-static void ht_shout_go(int prog, int semis);
-static int ht_shout_beat(uint32_t rb, uint32_t beat);
-static int ht_auto_prog(void);
 #endif
 static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar, uint32_t rb, int fill)
 {
@@ -1492,11 +1490,6 @@ static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar,
         ps_ui.hits[HIT_PERC]++;
     }
     if (six == 0u && (half_build() ? beat == 2u : beat == 1u || beat == 3u) && bar >= 16u && s.out != 3u) {
-#if ROCKET_HITIGER
-        if (ht_shout_beat(rb, beat))   /* VOICE: a shout in the clap's place */
-            ht_shout_go(ht_auto_prog(), 0);
-        else
-#endif
         {
             s.c_t = 0.0f;
             s.c_v = (float)par[P_CLAP] / 50.0f;
@@ -1782,14 +1775,36 @@ static void ht_kfill_draw(uint32_t rb) /* a bar begins: the kick's fill at a 16-
  * sample, its envelope opening it (an accent more); driven (DRIVE's left) or crushed (its right); a pitch envelope
  * dropping from up to two octaves above (ENV's right: a zap). The pairs either side of a knob's middle each fade in
  * quickly and out slowly (40 ms, 1.5 s): a knob swung back leaves its sound to die away. */
-static void ht_shout_go(int prog, int semis);
-static int ht_vox_ok(void);
 typedef struct {
     float ph[3], sl, sph, fph, fmp, inc, inc_to, env, amp, lp, bp, lps[2], acc, zap, hold[2], hc, glide;
     uint8_t on, gate, lite;            /* (lite: one saw, the filter once a sample: the riff's, the CPU's sake) */
 } hs_t;
 static hs_t hs_riff = {.lite = 1}, hs_play;
-static float hs_pa[4], hs_pb[4];       /* WAVE, FOLD, DRIVE, ENV: the left's amount, the right's (smoothed) */
+static float hs_pa[5], hs_pb[5];       /* WAVE, FOLD, DRIVE, ENV, DETUNE: the left's amount, the right's (smoothed) */
+/* BEND: each instrument's waves bent, a knob either side of its middle (as OSC's): left FOLD (the wave folded over
+ * itself, swelling with a slow LFO, two bars), right BUBBLE (a resonant band sweeping on an LFO that quickens as it goes
+ * up: a bar .. a sixteenth). Quickly in, slowly out. KICK BASS SYNTH ACID PERC EVENTS ATMOS LINE */
+#define BD_N 8
+static const uint8_t BD_P[BD_N] = {P_BD_KICK, P_BD_BASS, P_BD_SYN, P_BD_ACID, P_BD_PERC, P_BD_EV, P_BD_ATMOS, P_BD_LINE};
+static float bd_a[BD_N], bd_b[BD_N], bd_ls[BD_N], bd_fc[BD_N], bd_ph[BD_N], bd_phs, bd_st[BD_N][2][2];
+static float bd(int k, int ch, float x)   /* a sample of instrument k (channel ch) bent */
+{
+    float a = bd_a[k], b = bd_b[k];
+    if (a > 0.003f) {                  /* FOLD: driven into a triangle fold (the level kept) */
+        float g = 1.0f + 6.0f * a * bd_ls[k], y = x * g + 1.0f, f;
+        y -= 4.0f * (float)(int32_t)(y * 0.25f + (y < 0.0f ? -1.0f : 0.0f));
+        f = (y > 2.0f ? 4.0f - y : y) - 1.0f;
+        x += (f * (1.0f - 0.25f * a) - x) * fm_minf(1.0f, 2.0f * a);
+    }
+    if (b > 0.003f) {                  /* BUBBLE: a Chamberlin band-pass, resonant, its cutoff on the LFO */
+        float *st = bd_st[k][ch], hp = x - st[0] - 0.22f * st[1];
+        st[1] += bd_fc[k] * hp;
+        st[0] += bd_fc[k] * st[1];
+        st[1] = fm_clampf(st[1], -4.0f, 4.0f);
+        x = x * (1.0f - 0.55f * b) + 1.6f * b * st[1];
+    }
+    return x;
+}
 static int ht_play_note = -1, ht_live_root;   /* the keys' note sounding; BASS's key: the track's root moved */
 static uint32_t ht_held[4];            /* the notes held (MIDI numbers, a bit each): the last one sounds */
 /* the long story: the helpers (ACID's riff, LINE 2) walking a long arc over the pattern, four chapters, the riff taking
@@ -1851,15 +1866,15 @@ int ps_ht_story(void)
     uint32_t a = ht_arc(), b = ht_story_bar % a;
     return (int)(b * 4u / a) * 1000 + (int)(b % (a / 4u)) + 1;
 }
-static const int8_t HT_PRESET[8][8] = {   /* WAVE DETUNE FOLD DRIVE CUTOFF RESO ENV DECAY */
-    {45, 70, 50, 55, 72, 25, 35, 55},      /* SUPERSAW: wide, bright */
-    {50, 0, 50, 72, 22, 88, 8, 28},        /* ACID 303: one saw, the filter screaming */
-    {92, 8, 50, 45, 92, 15, 88, 18},       /* FM LASER: FM, dropping from on high */
-    {78, 30, 18, 78, 38, 62, 30, 60},      /* GROWL: FM folded, driven */
-    {66, 0, 50, 50, 85, 35, 97, 12},       /* ZAP DOWN */
-    {88, 0, 50, 38, 100, 8, 50, 75},       /* BELL */
-    {44, 12, 34, 30, 18, 96, 6, 24},       /* SQUELCH */
-    {30, 92, 82, 42, 62, 22, 66, 80},      /* HOOVER: spread, synced, bending */
+static const int8_t HT_PRESET[8][8] = {   /* WAVE DETUNE (left: spread, right: spread breathing) FOLD DRIVE CUTOFF RESO ENV DECAY */
+    {45, 15, 50, 55, 72, 25, 35, 55},      /* SUPERSAW: wide, bright */
+    {50, 50, 50, 72, 22, 88, 8, 28},        /* ACID 303: one saw, the filter screaming */
+    {92, 46, 50, 45, 92, 15, 88, 18},       /* FM LASER: FM, dropping from on high */
+    {78, 35, 18, 78, 38, 62, 30, 60},      /* GROWL: FM folded, driven */
+    {66, 50, 50, 50, 85, 35, 97, 12},       /* ZAP DOWN */
+    {88, 50, 50, 38, 100, 8, 50, 75},       /* BELL */
+    {44, 44, 34, 30, 18, 96, 6, 24},       /* SQUELCH */
+    {30, 4, 82, 42, 62, 22, 66, 80},      /* HOOVER: spread, synced, bending */
 };
 const int8_t *ps_ht_preset(int k) { return HT_PRESET[(unsigned)k % 8u]; }
 static float hs_hz(int note) { return 440.0f * fm_exp2f(((float)note - 69.0f) / 12.0f); }
@@ -1914,26 +1929,11 @@ static void ht_take_step(void)         /* (each tick) the notes' loop: cleared w
             ht_note_play((int)(e >> 25 & 7u), (int)(e >> 10 & 127u), (int)(e >> 17 & 127u), (int)(e >> 24 & 1u));
         }
 }
-static int ht_auto_prog(void)          /* SOUND, as the auto shouts take it: the five, KIT's mix, MINE */
-{
-    int v = clampi(par[P_VO_SHOUT], 0, 6);
-    return v == 5 ? 6 : v == 6 ? 7 : v + 1;
-}
 static void ht_note_play(int inst, int note, int vel, int on)
 {
     if (inst == 4) {                   /* BASS: the key the track's root (its pitch class over E) */
         if (on)
             ht_live_root = ((note - 52) % 12 + 12) % 12 > 6 ? ((note - 52) % 12 + 12) % 12 - 12 : ((note - 52) % 12 + 12) % 12;
-        return;
-    }
-    if (inst == 5) {                   /* VOICE: the shouts' track, played as notes */
-        if (on) {
-            if (par[P_VO_SHOUT] == 5) {   /* KIT: each key its own sound (the octave its pitch) */
-                int k = (note % 12) % (ht_vox_ok() ? 6 : 5);
-                ht_shout_go(k == 5 ? 7 : k + 1, (note / 12 - 5) * 12);
-            } else                     /* one sound, the keys its pitch */
-                ht_shout_go(ht_auto_prog(), note - 60);
-        }
         return;
     }
     if (inst < 1 || inst > 3)
@@ -2424,7 +2424,7 @@ static float hs_saw(float ph, float inc)   /* a saw, its edge smoothed (polyBLEP
 static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: quickly in, slowly out */
 {
     static uint32_t n;
-    static const uint8_t P[4] = {P_SY_WAVE, P_SY_FOLD, P_SY_DRIVE, P_SY_ENV};
+    static const uint8_t P[5] = {P_SY_WAVE, P_SY_FOLD, P_SY_DRIVE, P_SY_ENV, P_SY_DETUNE};
     float up = 1.0f - fm_expf(-32.0f / (0.04f * PS_SR)), dn = 1.0f - fm_expf(-32.0f / (1.5f * PS_SR));
     int k;
     if (n++ % 32u)
@@ -2433,11 +2433,28 @@ static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: 
         float tv = par[P_ST_AGE] ? ht_agev[k] : 0.0f;
         ht_ages[k] += (tv - ht_ages[k]) * (tv > ht_ages[k] ? 0.00064f : 0.0012f);   /* (back: a fade-in, ~0.6 s) */
     }
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 5; k++) {
         int v = par[P[k]];
         float ta = v < 50 ? (float)(50 - v) / 50.0f : 0.0f, tb = v > 50 ? (float)(v - 50) / 50.0f : 0.0f;
         hs_pa[k] += (ta - hs_pa[k]) * (ta > hs_pa[k] ? up : dn);
         hs_pb[k] += (tb - hs_pb[k]) * (tb > hs_pb[k] ? up : dn);
+    }
+    {   /* BEND: the amounts, the LFOs (on the tempo: two bars for FOLD, a bar .. a sixteenth for BUBBLE) */
+        float tl = fm_maxf(s.tick_len, 1.0f), slow = 32.0f / (tl * (float)TPBAR * 2.0f);
+        if ((bd_phs += slow) >= 1.0f)
+            bd_phs -= 1.0f;
+        for (k = 0; k < BD_N; k++) {
+            int v = par[BD_P[k]];
+            float ta = v < 50 ? (float)(50 - v) / 50.0f : 0.0f, tb = v > 50 ? (float)(v - 50) / 50.0f : 0.0f, ph, hz;
+            bd_a[k] += (ta - bd_a[k]) * (ta > bd_a[k] ? up : dn);
+            bd_b[k] += (tb - bd_b[k]) * (tb > bd_b[k] ? up : dn);
+            ph = bd_phs + 0.125f * (float)k;
+            bd_ls[k] = 0.6f + 0.4f * fm_sin_turns(ph - (float)(int32_t)ph);
+            if ((bd_ph[k] += 32.0f / (tl * (float)TPBAR * fm_exp2f(-4.0f * tb))) >= 1.0f)
+                bd_ph[k] -= 1.0f;
+            hz = 280.0f * fm_exp2f(4.2f * (0.5f + 0.5f * fm_sin_turns(bd_ph[k])));   /* (280 Hz .. ~5 kHz) */
+            bd_fc[k] = fm_minf(6.2831853f * hz / PS_SR, 0.8f);
+        }
     }
 }
 /* a voice's sample, into l and r: cut, res 0..1; sus its sustain (0: none); bend its pitch (a factor) */
@@ -2460,7 +2477,8 @@ static void hs_render(hs_t *v, float cut, float res, float sus, float bend, floa
     v->zap *= 1.0f - 1.0f / ((0.015f + 0.12f * decay) * PS_SR);
     v->inc += (v->inc_to - v->inc) * v->glide;
     inc = fm_minf(v->inc * (1.0f + v->zap) * bend, 0.45f);
-    d = 0.0006f + 0.013f * (float)par[P_SY_DETUNE] / 100.0f;
+    /* DETUNE: left the saws spread; right spread too, breathing on the slow LFO (the synth's own BEND rides it) */
+    d = 0.0006f + 0.013f * fm_maxf(hs_pa[4], hs_pb[4] * (0.25f + 0.75f * bd_ls[2] * bd_ls[2]));
     /* the three saws (the middle one synced when FOLD's right is up) */
     if ((v->ph[0] += inc) >= 1.0f) {
         v->ph[0] -= 1.0f;
@@ -2549,171 +2567,6 @@ static void hs_render(hs_t *v, float cut, float res, float sus, float bend, floa
     }
     *l += (y + side) * v->amp;
     *r += (y - side) * v->amp;
-}
-
-/* the shouts: a voice's source (a buzz at its pitch, breath) through three formants gliding from vowel to vowel. AUM
- * (A-U-M), EEE-AAA (a samurai's, deep and growling), RAAA (a Slavic one, the R rolled), TAAA (a bold "ta!", as if the
- * sea were knee-deep), HA-HA (a laugh) */
-static const float HT_VOW[6][3] = {{730, 1090, 2440}, {530, 1840, 2480}, {270, 2290, 3010}, {570, 840, 2410},
-                                   {300, 870, 2240}, {250, 1000, 2200}};   /* A E I O U M */
-enum { VA, VE, VI, VO, VU, VM };
-typedef struct { uint8_t vow; float end, noise, am; } sh_seg_t;
-typedef struct { float dur, f0a, f0b, growl; uint8_t n; sh_seg_t seg[5]; } sh_prog_t;
-static const sh_prog_t HT_SHOUTS[6] = {
-    {0},
-    {0.80f, 112.0f, 100.0f, 0.0f, 3, {{VA, 0.40f, 0.02f, 0}, {VU, 0.65f, 0.0f, 0}, {VM, 1.0f, 0.0f, 0}}},      /* AUM */
-    {0.85f, 88.0f, 80.0f, 0.45f, 2, {{VE, 0.42f, 0.05f, 0}, {VA, 1.0f, 0.05f, 0}}},                           /* EEE-AAA */
-    {0.70f, 140.0f, 178.0f, 0.1f, 2, {{VA, 0.24f, 0.10f, 26.0f}, {VA, 1.0f, 0.04f, 0}}},                     /* RAAA */
-    {0.62f, 175.0f, 160.0f, 0.15f, 3, {{VI, 0.06f, 1.0f, 0}, {VA, 0.30f, 0.03f, 0}, {VA, 1.0f, 0.03f, 0}}},  /* TAAA */
-    {0.56f, 235.0f, 185.0f, 0.0f, 4, {{VA, 0.25f, 0.30f, 9.0f}, {VA, 0.5f, 0.3f, 9.0f}, {VA, 0.75f, 0.3f, 9.0f},
-                                      {VA, 1.0f, 0.3f, 9.0f}}},                                              /* HA-HA */
-};
-static struct { float t, dur, ph, semis, f[3], bp[3][2], amp, sub; uint8_t prog, on; } sh;
-/* MINE: the player's own shout, a block FM1 Pocket writes into the package (behind RKHITIGER-VOX-01): its length in
- * samples, its rate, IMA ADPCM (4 bits a sample) after; up to 2 s at 16 kHz. Played at its pitch moved by PITCH (and the
- * key's, under VOICE) */
-#define HT_VOX_CAP 16384u
-typedef struct { uint8_t magic[16]; uint32_t len; uint16_t rate; uint8_t fmt, gain; uint8_t d[HT_VOX_CAP]; } ht_vox_t;
-static const union { uint8_t b[sizeof(ht_vox_t)]; ht_vox_t v; } HT_VOX_RAW __attribute__((used, aligned(4))) = {
-    {'R', 'K', 'H', 'I', 'T', 'I', 'G', 'E', 'R', '-', 'V', 'O', 'X', '-', '0', '1'}};
-static const ht_vox_t *volatile ht_vox = &HT_VOX_RAW.v;   /* (read through: the app rewrites it in the package) */
-static struct { float pos, step, s0, s1; uint32_t at; int32_t pred; int idx; uint8_t on; } vx;
-static const int16_t IMA_STEP[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55,
-    60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598,
-    658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026,
-    4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
-    24623, 27086, 29794, 32767};
-static const int8_t IMA_ADJ[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
-static int ht_vox_ok(void) { const ht_vox_t *v = ht_vox; return v->fmt == 1u && v->len > 100u && v->len <= 2u * HT_VOX_CAP && v->rate >= 8000u; }
-static float vx_next(void)             /* the next sample decoded */
-{
-    const ht_vox_t *v = ht_vox;
-    uint32_t i = vx.at++;
-    int code = v->d[i >> 1] >> (4 * (i & 1)) & 15, step = IMA_STEP[vx.idx], diff = step >> 3;
-    if (code & 4)
-        diff += step;
-    if (code & 2)
-        diff += step >> 1;
-    if (code & 1)
-        diff += step >> 2;
-    vx.pred = clampi(code & 8 ? vx.pred - diff : vx.pred + diff, -32768, 32767);
-    vx.idx = clampi(vx.idx + IMA_ADJ[code & 7], 0, 88);
-    return (float)vx.pred / 32768.0f;
-}
-static void ht_vox_go(int semis)
-{
-    const ht_vox_t *v = ht_vox;
-    if (!ht_vox_ok())
-        return;
-    vx.at = 0;
-    vx.pred = 0;
-    vx.idx = 0;
-    vx.pos = 0.0f;
-    vx.s0 = 0.0f;
-    vx.s1 = vx_next();
-    vx.step = (float)v->rate / PS_SR * fm_exp2f(((float)semis + (float)(par[P_VO_PITCH] - 12)) / 12.0f);
-    vx.on = 1;
-}
-static float ht_vox_play(void)
-{
-    float y;
-    if (!vx.on)
-        return 0.0f;
-    vx.pos += vx.step;
-    while (vx.pos >= 1.0f) {
-        vx.pos -= 1.0f;
-        if (vx.at >= ht_vox->len) {
-            vx.on = 0;
-            return 0.0f;
-        }
-        vx.s0 = vx.s1;
-        vx.s1 = vx_next();
-    }
-    y = vx.s0 + (vx.s1 - vx.s0) * vx.pos;
-    return y * 0.9f;
-}
-static void ht_shout_go(int prog, int semis)
-{
-    static uint8_t mix;
-    if (prog == 6)
-        prog = 1 + (int)(mix++ % (ht_vox_ok() ? 6u : 5u));
-    if (prog == 7 || prog == 6) {      /* MINE (and MIX's sixth): the player's own */
-        if (ht_vox_ok()) {
-            ht_vox_go(semis);
-            return;
-        }
-        prog = 1 + (int)(mix++ % 5u);
-    }
-    if (prog < 1 || prog > 5)
-        return;
-    sh.prog = (uint8_t)prog;
-    sh.t = 0.0f;
-    sh.dur = HT_SHOUTS[prog].dur;
-    sh.semis = (float)semis;
-    sh.on = 1;
-}
-static float ht_shout_synth(void);
-static float ht_shout(void) { return ht_shout_synth() + ht_vox_play(); }
-static float ht_shout_synth(void)      /* a sample of it (mono) */
-{
-    const sh_prog_t *p;
-    const sh_seg_t *g;
-    float u, f0, src, out = 0.0f, env, am = 1.0f, k, to[3];
-    int i, j;
-    if (!sh.on)
-        return 0.0f;
-    p = &HT_SHOUTS[sh.prog];
-    u = sh.t / sh.dur;
-    if (u >= 1.0f) {
-        sh.on = 0;
-        return 0.0f;
-    }
-    for (i = 0; i < p->n - 1 && u > p->seg[i].end; i++)
-        ;
-    g = &p->seg[i];
-    f0 = (p->f0a + (p->f0b - p->f0a) * u) * fm_exp2f((sh.semis + (float)(par[P_VO_PITCH] - 12)) / 12.0f);
-    if (sh.prog == 4 && u > 0.3f)      /* (TAAA: up, then falling away) */
-        f0 *= 1.0f + 0.25f * (u - 0.3f) * (1.0f - u) * 4.0f;
-    f0 *= 1.0f + 0.012f * fm_sin_turns(sh.t * 5.5f);   /* (a little vibrato) */
-    if ((sh.ph += f0 / PS_SR) >= 1.0f)
-        sh.ph -= 1.0f;
-    src = 2.0f * sh.ph - 1.0f;         /* the buzz (a plain saw: the formants make it a voice) */
-    if (p->growl > 0.0f)               /* (a growl: the octave below in, roughened) */
-        src += p->growl * (sh.ph < 0.5f ? 0.7f : -0.7f) * fm_sin_turns(sh.t * 41.0f);
-    src = src * (1.0f - g->noise) + noise() * g->noise * 1.6f;
-    if (g->am > 0.0f)                  /* (a rolled R, a laugh's breaths) */
-        am = 0.5f + 0.5f * fm_sin_turns(sh.t * g->am + 0.25f);
-    /* the formants: to the segment's vowel, gliding (a few ms) */
-    for (j = 0; j < 3; j++) {
-        to[j] = HT_VOW[g->vow][j];
-        if (sh.f[j] < 1.0f)
-            sh.f[j] = to[j];
-        sh.f[j] += (to[j] - sh.f[j]) * 0.004f;
-    }
-    for (j = 0; j < 3; j++) {          /* three band-passes (their bandwidths 80, 110, 150 Hz) */
-        static const float BW[3] = {80.0f, 110.0f, 150.0f}, GA[3] = {1.0f, 0.55f, 0.3f};
-        float ff = 2.0f * fm_sin_turns(0.5f * sh.f[j] / PS_SR), q = BW[j] / sh.f[j];
-        float hp = src - sh.bp[j][1] - q * sh.bp[j][0];
-        sh.bp[j][0] += ff * hp;
-        sh.bp[j][1] += ff * sh.bp[j][0];
-        out += sh.bp[j][0] * GA[j] * (g->vow == VM && j > 0 ? 0.15f : 1.0f);
-    }
-    env = u < 0.03f ? u / 0.03f : u > 0.8f ? (1.0f - u) / 0.2f : 1.0f;
-    k = env * am * 0.9f;
-    sh.t += 1.0f / PS_SR;
-    out *= k;
-    return out / (1.0f + fm_fabsf(out));   /* (a shout: driven a little) */
-}
-static int ht_shout_beat(uint32_t rb, uint32_t beat)   /* (perc_step) the clap's beat a shout's? */
-{
-    int every = clampi(par[P_VO_EVERY], 0, 4) - 1;   /* (EVERY: OFF, 2 AND 4, 1, 2, 4 bars) */
-    if (every < 0 || par[P_VO_LEVEL] <= 0 || (beat != 1u && beat != 3u))
-        return 0;
-    if (every == 0)
-        return 1;
-    if (beat != 3u)
-        return 0;
-    return (rb + 1u) % (1u << (every - 1)) == 0u;   /* (1, 2 or 4 bars: on the last's fourth beat) */
 }
 
 /* the XY: FILTER (X left a low-pass closing, right a high-pass rising; Y up the echo thrown, down the filter's peak),
@@ -3408,8 +3261,8 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #ifndef HT_SYNG
 #define HT_SYNG 1.5f
 #endif
-                    HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,
-                    HT_SYNG * (float)par[P_LINE_LEVEL] / 70.0f,
+                    HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, 0.8f * HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,
+                    0.82f * HT_SYNG * (float)par[P_LINE_LEVEL] / 70.0f,   /* (what squeals, a touch softer) */
 #else
                     (float)par[P_PERC_LEVEL] / 80.0f, (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
 #endif
@@ -3577,6 +3430,10 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 s_bass += (hi - s_bass) * hp_g;
             } else
                 s.hp_b[0] = s.hp_b[1] = 0.0f;
+#if ROCKET_HITIGER
+            s_kick = bd(0, 0, s_kick);      /* (BEND: the kick's, the bass's) */
+            s_bass = bd(1, 0, s_bass);
+#endif
             c = kick_g * pg[PART_KICK] * s_kick + bass_g * pg[PART_BASS] * s_bass;
             perc(w, dt, &l, &r);
             if (cf.p_lp < 1.0f) {      /* TONE under 50: darker */
@@ -3590,6 +3447,10 @@ void ps_render(float *outl, float *outr, uint32_t n)
             r *= pg[PART_PERC];
             el = ebl[i];                   /* the events: a block late, from the second core */
             er = ebr[i];
+#if ROCKET_HITIGER
+            l = bd(4, 0, l), r = bd(4, 1, r);   /* (BEND: the percussion's, the events') */
+            el = bd(5, 0, el), er = bd(5, 1, er);
+#endif
             send = 0.5f * (el + er) * ev_g * send_g * pg[PART_EVENTS] + perc_g * (l + r) * perc_send;
             el *= pg[PART_EVENTS];
             er *= pg[PART_EVENTS];
@@ -3618,10 +3479,13 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 }
                 ll *= lg;
                 lr *= lg;
+#if ROCKET_HITIGER
+                ll = bd(7, 0, ll), lr = bd(7, 1, lr);   /* (BEND: the line's, LINE 2's) */
+#endif
             }
 #if ROCKET_HITIGER
             {   /* ACID's riff and the keys' synth on the line's track, the shouts on the percussion's */
-                float al = 0.0f, ar = 0.0f, pl = 0.0f, pr = 0.0f, sv, lv, ag;
+                float al = 0.0f, ar = 0.0f, pl = 0.0f, pr = 0.0f, lv, ag;
                 int inst = par[P_PL_INST];
                 ag = 1.0f - 0.85f * ht_ages[2];   /* (the line, and LINE 2, resting: into the echo, fading) */
                 send += 0.6f * (ll + lr) * ht_ages[2];
@@ -3631,22 +3495,20 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 hs_render(&hs_riff, fm_clampf((float)par[P_AC_CUT] / 100.0f + ht_xy_cut + 0.4f * (float)par[P_ST_DEPTH] / 100.0f *
                                               (ht_story_cv - 0.3f), 0.0f, 1.0f),
                           (float)par[P_AC_RES] / 100.0f, 0.55f, 1.0f, &al, &ar);
-                lv = (float)par[P_AC_LEVEL] / 100.0f * 0.6f * pg[PART_LINE];
+                al = bd(3, 0, al), ar = bd(3, 1, ar);
+                lv = (float)par[P_AC_LEVEL] / 100.0f * 0.45f * pg[PART_LINE];   /* (a touch softer: it squeals) */
                 send += 0.5f * (al + ar) * lv * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f + 1.5f * ht_ages[1]);
                 lv *= 1.0f - 0.85f * ht_ages[1];
                 ll += al * lv;
                 lr += ar * lv;
                 hs_render(&hs_play, fm_clampf((float)par[P_SY_CUT] / 100.0f + ht_xy_cut, 0.0f, 1.0f),
                           (float)par[P_SY_RES] / 100.0f, inst == 3 ? 0.0f : inst == 2 ? 0.45f : 0.85f, ht_xy_bend, &pl, &pr);
-                lv = (float)par[P_PL_LEVEL] / 100.0f * 0.6f;
+                pl = bd(2, 0, pl), pr = bd(2, 1, pr);
+                lv = (float)par[P_PL_LEVEL] / 100.0f * 0.42f;   /* (the lead a touch softer) */
                 send += 0.25f * (pl + pr) * lv * (1.0f + 4.0f * ht_ages[0]);
                 lv *= 1.0f - 0.85f * ht_ages[0];
                 ll += pl * lv;
                 lr += pr * lv;
-                sv = ht_shout() * (float)par[P_VO_LEVEL] / 100.0f * 0.9f;   /* (the VOICE track: its own level) */
-                ll += sv;
-                lr += sv;
-                send += 0.35f * sv;
             }
 #endif
             {   /* the meters: each part's peak as heard (the percussion's before the riser joins it) */
@@ -3663,6 +3525,9 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #endif
                 al = abl[i] * a;
                 ar = abr[i] * a;
+#if ROCKET_HITIGER
+                al = bd(6, 0, al), ar = bd(6, 1, ar);   /* (BEND: the atmos's) */
+#endif
                 pk[PART_ATMOS] = fm_maxf(pk[PART_ATMOS], fm_maxf(fm_fabsf(al), fm_fabsf(ar)));
             }
             if (s.echo_d < 1.0f)
