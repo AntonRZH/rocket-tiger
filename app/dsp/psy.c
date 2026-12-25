@@ -2212,7 +2212,8 @@ static float bass(const world_t *w, float dt)
             }
         }
     }
-    if (0)
+    if (0) {
+    } else
 #endif
     if (t < s.b_gate)
         env = t < 0.001f ? t / 0.001f : 1.0f;
@@ -2565,7 +2566,7 @@ static int ht_shout_beat(uint32_t rb, uint32_t beat)   /* (perc_step) the clap's
  * QUAD (four corners at once: a repeat, space, the crusher, the flanger), PITCH (X the keys' synth bent an octave
  * either way, Y the synths' filters), BUILD (X a riser's noise and the low cut, Y the master gated: 1/8, 1/16, 1/32).
  * It comes in quickly and leaves slowly (40 ms, 1.2 s): let go, its tail rings */
-static struct { float x, y, amt, lp[2], bp[2], fl[2][256], fph, ns, nbp, nlp, ch[2], cc; uint32_t fw; } xy;
+static struct { float x, y, amt, lp[2], bp[2], fph, ns, nbp, nlp, ch[2], cc; int16_t fl[2][256]; uint32_t fw; } xy;   /* (the flanger's line in 16 bits: RAM is tight) */
 static float ht_xy_send = 1.0f, ht_xy_bend = 1.0f, ht_xy_cut;
 static void ht_xy(float *l, float *r)
 {
@@ -2646,9 +2647,9 @@ static void ht_xy(float *l, float *r)
             if ((xy.fph += 0.25f / PS_SR) >= 1.0f)
                 xy.fph -= 1.0f;
             for (c = 0; c < 2; c++) {
-                float d0 = xy.fl[c][(xy.fw - di) & 255u], d1 = xy.fl[c][(xy.fw - di - 1u) & 255u];
-                float dv = d0 + (d1 - d0) * fr;
-                xy.fl[c][xy.fw & 255u] = *ch[c] + 0.6f * dv;
+                float d0 = (float)xy.fl[c][(xy.fw - di) & 255u] / 16384.0f, d1 = (float)xy.fl[c][(xy.fw - di - 1u) & 255u] / 16384.0f;
+                float dv = d0 + (d1 - d0) * fr, wv = fm_clampf(*ch[c] + 0.6f * dv, -1.99f, 1.99f);
+                xy.fl[c][xy.fw & 255u] = (int16_t)(wv * 16384.0f);
                 *ch[c] += w * dv;
             }
             xy.fw++;
