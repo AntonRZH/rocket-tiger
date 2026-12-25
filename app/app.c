@@ -244,12 +244,21 @@ void app_init(void)
 /* the pages in the panel's order: HOME the whole (MAIN, GROOVE); SEQ the sections (BREAK, BUILD) and AUTO PLAY (AUTO); the top row's middle three the sounds (SEL the
  * kick and the bass, ENV the percussion, the events and the atmos, LFO the line's four); EDIT the mix; FX the echo; GLO the global.
  * A button with two or three pages steps through them */
+#if ROCKET_HITIGER   /* (HITIGER: its page after GROOVE, ACID after LINE 2 SOUND, each in its button's turn) */
+enum { PG_MAIN, PG_GROOVE, PG_HITIGER, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE,
+       PG_LINE_SEQ, PG_LINE_B, PG_LINE_BS, PG_ACID, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "HITIGER", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PERC", "EVENTS",
+                                             "ATMOS", "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "ACID", "MIX", "ECHO", "GLOBAL"};
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_ENV, B_ENV, B_ENV, B_LFO, B_LFO,
+                                        B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_GLO};
+#else
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
        PG_LINE_B, PG_LINE_BS, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
 static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PERC", "EVENTS", "ATMOS",
                                              "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "MIX", "ECHO", "GLOBAL"};
 static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_EDIT,
                                         B_FX, B_GLO};
+#endif
 /* MIX's tracks: the parts (PART_*), each its level, its send into the echo (-1: none, the kick's and the bass's low
  * end kept out of it) and its mute */
 #define NTRACK NPART
@@ -273,6 +282,9 @@ static int page_par(int p, int k)
     static const int8_t PAR[NPAGE][4] = {
         {P_ENERGY, P_DETAIL, P_DARK, P_DRIFT},
         {P_TEMPO, P_ROOT, P_FILLS, P_SITOUT},
+#if ROCKET_HITIGER
+        {P_HT_PROG, P_HT_TURN, P_HT_OCT, P_HT_STAB},     /* HITIGER: the roots, the bass's turns, its octave, the stab */
+#endif
         {P_BREAKS, P_BREAK_LEN, P_GAP, P_MORPH},         /* BREAK: the breaks, and the kit changing on its own */
         {-1, -1, P_BUILD_LEN, -1},                       /* BUILD: K1 the builds' type, K2 their ending, K3 their bars */
         {-1, -1, -1, -1},                                /* AUTO: K1 on, K2 the set's minutes, K3 its seed, K4 PERFORM */
@@ -285,6 +297,9 @@ static int page_par(int p, int k)
         {P_LINE_DENSITY, P_LINE_MUTATE, P_LINE_RANGE, P_LINE_SLIDE},
         {P_LB_MODE, P_LB_LEVEL, P_LB_OCT, P_LB_DENSITY},   /* LINE 2: the line's second voice */
         {P_LB_TONE, P_LB_DECAY, P_LB_MOD, P_LB_DRIVE},   /* LINE 2 SOUND: its sound */
+#if ROCKET_HITIGER
+        {P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH},   /* ACID: the acid voice */
+#endif
         {-1, -1, -1, -1},                                /* MIX: K1 the track, K2 its level, K3 its send, K4 its mute */
         {P_ECHO_FB, P_ECHO_TONE, P_ECHO_TIME, P_ECHO_LEVEL},
         {-1, -1, -1, -1},
@@ -500,6 +515,15 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         str_put(t, 12, ps_lb_mode_name(v));
     else if (p == P_LB_OCT)
         str_put(t, 12, v > 0 ? "+1 OCT" : v < 0 ? "-1 OCT" : "+0 OCT");
+#if ROCKET_HITIGER
+    else if (p == P_HT_PROG) {
+        static const char *const PR[5] = {"OFF", "E-F#", "E-G-A", "E-D-C", "CHROMA"};
+        str_put(t, 12, PR[clamp(v, 0, 4)]);
+    } else if (p == P_HT_OCT) {
+        static const char *const OC[3] = {"LOW", "HIGH", "PHRASE"};
+        str_put(t, 12, OC[clamp(v, 0, 2)]);
+    }
+#endif
     else if (p >= P_BREAKS && p <= P_GAP && ps_phase_name(p, v))
         str_put(t, 12, ps_phase_name(p, v));
     else if ((p == P_KICK_TUNE || p == P_EV_PITCH) && v > 0) {
@@ -603,6 +627,14 @@ static uint8_t host_knobs_live;          /* "knobs live": the knobs' speed as th
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
 {
     (void)b, (void)c, (void)d;
+    if (!strcmp(cmd, "par") && a && b) {   /* "par N V": parameter N (psy.h P_*) set to V, as a turn would */
+        int p = atoi(a), v = atoi(b);
+        if (p < 0 || p >= P_NPARAMS)
+            return 0;
+        set.par[p] = (int16_t)clamp(v, ps_param(p)->lo, ps_param(p)->hi);
+        ps_set(p, set.par[p]);
+        return 1;
+    }
     if (!strcmp(cmd, "autolog")) {       /* AUTO PLAY, a line a bar (a probe's) */
         host_auto_log = !strcmp(a, "on");
         return 1;
