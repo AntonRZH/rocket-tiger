@@ -1639,6 +1639,21 @@ static void turn_draw(const world_t *w, uint32_t rb)   /* a phrase begins: its e
 }
 
 #if ROCKET_HITIGER
+#ifndef HT_GATE   /* the bass as measured in the track's bass (Demucs), matched on the host: continuous, gone under the kick,
+                   * each sixteenth up in 20 ms and sinking to 55 %; the octave -7 dB, the third -15 under the note */
+#define HT_GATE 0.080f                 /* (the note at least this long: the next one takes over) */
+#define HT_ATT 0.020f                  /* (the pump's rise) */
+#define HT_IDX 0.6f                    /* (the FM's brightness, steady) */
+#define HT_IDX_KEEP 1.0f
+#define HT_OCT2 (-0.25f)               /* (the octave added, in the phase that adds to the FM's own) */
+#define HT_DRIVE 1.6f
+#endif
+#ifndef HT_SW0
+#define HT_SW0 0.45f                   /* (the pump: from 45 % up to full, then down to 55 %) */
+#endif
+#ifndef HT_SWEND
+#define HT_SWEND 0.55f
+#endif
 static int ht_oct_now;                 /* the bass's octave now (HITIGER's OCTAVE): 0 or 12 */
 #endif
 static void bass_note(const world_t *w, uint32_t span, int turn)   /* the bass strikes, its room span ticks; turn: semitones
@@ -1681,10 +1696,10 @@ static int ht_prog(uint32_t rb)        /* the semitones over the root now (PROG)
         return HT_WALK[(s.sec_bar / 4u) % 8u];
     return HT_PROG[k][(rb / 8u) % 4u];
 }
-static int ht_oct(uint32_t rb)
+static int ht_oct(uint32_t rb)        /* as the track: E2 in the grooves, an octave down (E1) through the peaks */
 {
     int k = clampi(par[P_HT_OCT], 0, 2);
-    return k == 1 ? 12 : k == 2 && s.drops && (rb / 16u) % 2u == 1u ? 12 : 0;   /* (PHRASE: 16 bars low after a drop, 16 up) */
+    return k == 0 ? -12 : k == 1 ? 0 : s.drops && (rb / 16u) % 2u == 0u ? -12 : 0;   /* (PHRASE: 16 bars low after a drop, 16 up) */
 }
 /* the bass's turns on the beats (TURN): up to 50, how many beats turn their last sixteenth up a semitone; over it, all
  * of them, and more and more beats a cell of their own (the 2nd, 3rd and 4th sixteenths), the same for two bars */
@@ -2024,6 +2039,23 @@ static float bass(const world_t *w, float dt)
     float depth = 0.5f * m.drift * 2.0f;           /* the slow movement's depth: Drift (50: as the world has it) */
     if (t < 0.0f)
         return s.lp *= 0.99f;
+#if ROCKET_HITIGER
+    /* the hi-tech roll, as measured in the track: each sixteenth swelling (~30 ms), a gap before the next (the note
+     * ~58 ms of the 75), round: the octave strong, the third weak */
+    {
+        float gate = fm_maxf(s.b_gate, HT_GATE);   /* (continuous: the next sixteenth takes over) */
+        if (t < gate)
+            env = t < 0.001f ? t / 0.001f : 1.0f;   /* (the swell after the drive, below) */
+        else {
+            env = 1.0f - (t - gate) / 0.006f;
+            if (env <= 0.0f) {
+                s.b_t = -1.0f;
+                env = 0.0f;
+            }
+        }
+    }
+    if (0)
+#endif
     if (t < s.b_gate)
         env = t < 0.001f ? t / 0.001f : 1.0f;
     else {
@@ -2037,8 +2069,20 @@ static float bass(const world_t *w, float dt)
     idx = idx * dec(&s.b_didx, t, 1.0f / (cf.b_idx_k * COLOUR[s.type[PART_BASS]][2] * (1.0f - 0.8f * cf.acid)), dt) +
           w->floor * bite * cf.b_floor;   /* (DECAY: how fast it closes; ACID: slower, staying open) */
     idx *= 1.0f + 2.5f * cf.acid;      /* (ACID: opening, screaming) */
+#if ROCKET_HITIGER   /* (steady through the note: its swell is the envelope's, not the brightness's) */
+    idx = w->index * bite * HT_IDX * (1.0f - 0.5f * depth + depth * s.drift) + w->floor * bite * cf.b_floor;
+    idx *= 1.0f + 2.5f * cf.acid;
+#endif
     mo = fm_sin_turns(s.b_mph);
     x = fm_sin_turns(s.b_cph + idx * mo * 0.159155f) * env;
+#if ROCKET_HITIGER
+    {
+        float p2 = 2.0f * s.b_cph;     /* (the octave in, plainly) */
+        if (p2 >= 1.0f)
+            p2 -= 1.0f;
+        x = x * HT_IDX_KEEP + HT_OCT2 * fm_sin_turns(p2) * env;
+    }
+#endif
     {
         float inc = s.b_inc, blip = COLOUR[s.type[PART_BASS]][3];
         if (blip > 0.0f && t < 0.015f)             /* SNAP: the pitch knocked up as it strikes */
@@ -2052,12 +2096,85 @@ static float bass(const world_t *w, float dt)
         s.b_mph -= 1.0f;
     if (s.b_t >= 0.0f)
         s.b_t = t + dt;
+#if ROCKET_HITIGER
+    x = tanh_l(x * HT_DRIVE * w->drive * (0.5f + (float)par[P_BASS_DRIVE] / 100.0f) * (1.0f + 1.5f * cf.acid));
+    if (t < HT_ATT)                    /* the pump: up quickly, after the drive, so it is heard ... */
+        x *= HT_SW0 + (1.0f - HT_SW0) * t / HT_ATT;
+    else                               /* ... and sinking through the rest of the sixteenth */
+        x *= fm_maxf(HT_SWEND, 1.0f - (1.0f - HT_SWEND) * (t - HT_ATT) / (0.075f - HT_ATT));
+#else
     x = tanh_l(x * w->drive * (0.5f + (float)par[P_BASS_DRIVE] / 100.0f) * (1.0f + 1.5f * cf.acid));
+#endif
     s.lp += (x - s.lp) * (cf.b_lp + (1.0f - cf.b_lp) * cf.acid);   /* (Dark: darker; ACID: opening) */
     return s.lp;
 }
 
 #define MASTER_TRIM 0.65f
+#if ROCKET_HITIGER
+/* HITIGER's master, matched to the track's mix: a graphic equaliser over its seven measured bands (peaking filters,
+ * an octave or so wide each; their gains found on the host, the mix's share of each band brought to the track's),
+ * then the upper part made wide (15-18 % of it in the sides, as there): over 400 Hz its middle a few ms late to the
+ * right, early to the left (Haas); the low left as it is */
+#ifndef HT_EQ0                         /* (dB, at 40, 85, 175, 450, 1400, 4000, 10000 Hz: fitted on the host, five passes) */
+#define HT_EQ0 (-2.0f)
+#define HT_EQ1 3.2f
+#define HT_EQ2 (-6.1f)
+#define HT_EQ3 (-6.2f)
+#define HT_EQ4 2.0f
+#define HT_EQ5 6.5f
+#define HT_EQ6 3.0f
+#endif
+#ifndef HT_WIDE
+#define HT_WIDE 0.65f
+#endif
+#define HT_HAAS 512u
+#define HT_NEQ 7
+static struct { float b0[HT_NEQ], b1[HT_NEQ], b2[HT_NEQ], a1[HT_NEQ], a2[HT_NEQ], z[2][HT_NEQ][2], wl[2], wide[HT_HAAS];
+                uint32_t w; int ready; } htm;
+static void ht_master(float *l, float *r)
+{
+    static const float FC[HT_NEQ] = {40.0f, 85.0f, 175.0f, 450.0f, 1400.0f, 4000.0f, 10000.0f};
+    static const float GDB[HT_NEQ] = {HT_EQ0, HT_EQ1, HT_EQ2, HT_EQ3, HT_EQ4, HT_EQ5, HT_EQ6};
+    static float awl;
+    float *x[2] = {l, r}, up[2];
+    int c, k;
+    if (!htm.ready) {                  /* (the peaking filters' coefficients, RBJ's, Q 0.9) */
+        for (k = 0; k < HT_NEQ; k++) {
+            float A = fm_exp2f(GDB[k] / 40.0f * 3.3219281f), w0 = FC[k] / PS_SR;
+            float sn = fm_sin_turns(w0), cs = fm_sin_turns(w0 + 0.25f), al = sn / (2.0f * 0.9f), a0 = 1.0f + al / A;
+            htm.b0[k] = (1.0f + al * A) / a0;
+            htm.b1[k] = -2.0f * cs / a0;
+            htm.b2[k] = (1.0f - al * A) / a0;
+            htm.a1[k] = -2.0f * cs / a0;
+            htm.a2[k] = (1.0f - al / A) / a0;
+        }
+        awl = 1.0f - fm_expf(-6.2831853f * 400.0f / PS_SR);
+        htm.ready = 1;
+    }
+    {   /* the equaliser on the middle only (half the work; the sides are the upper part's alone) */
+        float v = 0.5f * (*l + *r), sd = 0.5f * (*l - *r);
+        for (k = 0; k < HT_NEQ; k++) {   /* (transposed direct form II) */
+            float y = htm.b0[k] * v + htm.z[0][k][0];
+            htm.z[0][k][0] = htm.b1[k] * v - htm.a1[k] * y + htm.z[0][k][1];
+            htm.z[0][k][1] = htm.b2[k] * v - htm.a2[k] * y;
+            v = y;
+        }
+        *l = v + sd;
+        *r = v - sd;
+    }
+    for (c = 0; c < 2; c++) {
+        htm.wl[c] += (*x[c] - htm.wl[c]) * awl;
+        up[c] = *x[c] - htm.wl[c];
+    }
+    {
+        float m = 0.5f * (up[0] + up[1]), d = htm.wide[(htm.w + HT_HAAS - (uint32_t)(0.009f * PS_SR)) % HT_HAAS];
+        htm.wide[htm.w % HT_HAAS] = m;
+        htm.w++;
+        *l += HT_WIDE * (m - d) * 0.5f;
+        *r -= HT_WIDE * (m - d) * 0.5f;
+    }
+}
+#endif
 static float soft(float x)             /* as it is below 0.7, then rounding off towards 1 (never past it) */
 {
     float a = fm_fabsf(x), y;
@@ -2652,8 +2769,23 @@ void ps_render(float *outl, float *outr, uint32_t n)
     const float *ebl, *ebr;            /* the events', the last block's (made then) */
     float dt = 1.0f / PS_SR;
     /* the levels: targets, the gains gliding to them sample by sample (a knob turned quickly does not zip) */
+#if ROCKET_HITIGER
+#ifndef HT_BASSG
+#define HT_BASSG 1.8f                  /* (the bass's weight against the kick, as in the track) */
+#endif
+    float tg[NG] = {0.85f * (float)par[P_KICK_LEVEL] / 80.0f, HT_BASSG * 0.55f * (float)par[P_BASS_LEVEL] / 80.0f,
+#else
     float tg[NG] = {0.85f * (float)par[P_KICK_LEVEL] / 80.0f, 0.55f * (float)par[P_BASS_LEVEL] / 80.0f,
+#endif
+#if ROCKET_HITIGER   /* (the synths and the percussion up front, as in the track) */
+#ifndef HT_SYNG
+#define HT_SYNG 1.5f
+#endif
+                    HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,
+                    HT_SYNG * (float)par[P_LINE_LEVEL] / 70.0f,
+#else
                     (float)par[P_PERC_LEVEL] / 80.0f, (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
+#endif
                     (float)par[P_EV_ECHO] / 50.0f, 0.7f * (float)par[P_ECHO_LEVEL] / 50.0f};
     float *g = s.g, kick_g, bass_g, perc_g, ev_g, line_g, send_g, ret_g;
     float pk[NPART] = {0};             /* the parts' peaks this block (the meters) */
@@ -2972,6 +3104,9 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 s.gap_g += ((s.gap ? 0.0f : 1.0f) - s.gap_g) * 0.012f;   /* GAP: all of it out, ~2 ms slopes */
                 ol = outl[i] * MASTER_TRIM * s.gap_g;
                 orr = outr[i] * MASTER_TRIM * s.gap_g;
+#if ROCKET_HITIGER
+                ht_master(&ol, &orr);
+#endif
                 pk = fm_maxf(fm_fabsf(ol), fm_fabsf(orr));
                 if (pk * s.lim > 0.89f)
                     s.lim = 0.89f / pk;
