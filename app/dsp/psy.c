@@ -267,6 +267,7 @@ static const ps_param_t PAR[P_NPARAMS] = {
 #endif
 #if ROCKET_R10
     {"SPLIT", 0, 3, 1}, {"BUBBLE 1", 0, 100, 78}, {"BUBBLE 2", 0, 100, 72}, {"AGE", 0, 3, 2},
+    {"ACID", 0, 100, 65}, {"CUTOFF", 0, 100, 40}, {"LFO", 0, 7, 1}, {"DEPTH", 0, 100, 70},
 #endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
@@ -3253,6 +3254,43 @@ static void tempo(const world_t *w)
  * a resonant band sweeping on an LFO that quickens as it goes up, a bar .. a sixteenth; quickly in, slowly out), and its
  * resting (AGE: out over seconds, back in ~0.6 s, never a jump) */
 static float rx_a[2], rx_b[2], rx_ls, rx_phs, rx_ph[2], rx_fc[2], rx_st[2][2][2], rx_lp[2], rx_age;
+/* ACID: the melody through a 303's resonant low-pass, its cutoff on a broken line (a new point each 8th .. bar, now and
+ * then jumping to it; the four bars' points the same each time round), or steps, or a saw */
+static float rx_acid, rx_afc, rx_aq, rx_lfo, rx_ast[2][2];
+static float rx_pt(uint32_t i) { uint32_t h = (i * 0x9E3779B1u) ^ 0x5A17u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; return (float)(h & 1023u) / 1023.0f; }
+static void rx_acid_ctrl(void)         /* (rx_ctrl's: every 32 samples) */
+{
+    static const uint8_t SEG[8] = {12, 24, 48, 96, 12, 24, 96, 192};   /* (ticks a point: BROKEN 1/8 1/4 1/2 1 BAR, STEPS
+                                                                         * 1/8 1/4, SAW 1 2 BARS) */
+    int lf = par[P_R10_LFO] & 7, seg = SEG[lf];
+    uint32_t t = s.tick, i = t / (uint32_t)seg, n = 4u * TPBAR / (uint32_t)seg, a = i % (n ? n : 1u), b = (a + 1u) % (n ? n : 1u);
+    float fr = (float)(t % (uint32_t)seg) / (float)seg, v, p0 = rx_pt(a), p1 = rx_pt(b), cut, hz, ac = (float)par[P_R10_ACID] / 100.0f;
+    if (lf < 4)                        /* BROKEN: a ramp to the next point, or (a third of them) a jump to it */
+        v = rx_pt(a + 977u) < 0.33f ? (fr < 0.15f ? p0 : p1) : p0 + (p1 - p0) * fr;
+    else if (lf < 6)                   /* STEPS */
+        v = p0;
+    else                               /* SAW: down each time */
+        v = 1.0f - fr;
+    rx_lfo += (v - rx_lfo) * 0.25f;
+    rx_acid += (ac - rx_acid) * 0.02f;
+    cut = fm_clampf((float)par[P_R10_CUT] / 100.0f + (float)par[P_R10_DEPTH] / 100.0f * (rx_lfo - 0.5f), 0.0f, 1.0f);
+    hz = 160.0f * fm_exp2f(6.2f * cut);   /* (160 Hz .. ~12 kHz) */
+    rx_afc = fm_minf(2.0f * fm_sin_turns(0.5f * hz / PS_SR), 0.85f);
+    rx_aq = 1.25f - 1.05f * rx_acid;   /* (the resonance rising with ACID) */
+}
+static float rx_acid_f(int ch, float x)
+{
+    float *st = rx_ast[ch], hp, y;
+    if (rx_acid < 0.003f)
+        return x;
+    hp = x - st[0] - rx_aq * st[1];
+    st[1] += rx_afc * hp;
+    st[1] = st[1] / (1.0f + 0.15f * fm_fabsf(st[1]));   /* (its peak driven, never running away) */
+    st[0] += rx_afc * st[1];
+    y = st[0] * (1.0f + 0.8f * rx_acid);
+    y = y / (1.0f + 0.4f * fm_fabsf(y));
+    return x + (y - x) * rx_acid;
+}
 static volatile float rx_age_to;
 void ps_r10_age(float a) { rx_age_to = a; }
 static void rx_ctrl(void)              /* every 32 samples */
@@ -3276,6 +3314,7 @@ static void rx_ctrl(void)              /* every 32 samples */
         hz = 300.0f * fm_exp2f(3.8f * (0.5f + 0.5f * fm_sin_turns(rx_ph[k] + 0.37f * (float)k)));   /* (300 Hz .. ~4.2 kHz) */
         rx_fc[k] = fm_minf(6.2831853f * hz / PS_SR, 0.7f);
     }
+    rx_acid_ctrl();
     {
         float t = par[P_R10_AGE] ? rx_age_to : 0.0f;
         rx_age += (t - rx_age) * (t > rx_age ? 0.00064f : 0.0012f);
@@ -3549,6 +3588,8 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #if ROCKET_R10
                 ll += rx_bend(1, 0, bl0);
                 lr += rx_bend(1, 1, br0);
+                ll = rx_acid_f(0, ll);         /* (ACID: the 303's filter on its broken line) */
+                lr = rx_acid_f(1, lr);
                 rx_lp[0] += (ll - rx_lp[0]) * 0.55f;   /* (the melody's top softened: no squeal, ~6 kHz) */
                 rx_lp[1] += (lr - rx_lp[1]) * 0.55f;
                 ll = rx_lp[0] * 0.8f;

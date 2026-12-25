@@ -99,6 +99,10 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
                                                               * each; high notes on LINE 2; doubled an octave down), the
                                                               * two tracks' BUBBLE (left FOLD, right BUBBLE), AGE (the
                                                               * melody resting this many bars sinks into its echo) */
+       P_R10_ACID, P_R10_CUT, P_R10_LFO, P_R10_DEPTH,        /* ACID: the melody through a 303's resonant low-pass (how
+                                                              * much, the resonance with it), its cutoff, the LFO moving
+                                                              * it (BROKEN: a broken line, a point an 8th .. a bar; STEPS;
+                                                              * SAW; in a four-bar pattern), how far */
 #endif
        P_NPARAMS };
 #if ROCKET_HITIGER
