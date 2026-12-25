@@ -171,7 +171,7 @@ static void settings_defaults(void)
     set.world = 2;                       /* COLD SIGNAL */
     set.lights = 1;
     set.flags = 0;
-#if ROCKET_HITIGER
+#if ROCKET_HITIGER || ROCKET_R10
     set.theme = 2;                       /* ACID (FM1010010) */
 #else
     set.theme = 0;                       /* UA (ROCKET TIGER) */
@@ -258,6 +258,13 @@ static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "HITIGER", "BREAK
 /* (SEL: the kick, the bass, the keys' synth: PLAY, OSC, FILTER; BEND 1 and 2 the instruments' waves bent; ENV: the percussion's; FX: the echo, the XY) */
 static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_ENV,
                                         B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_FX, B_GLO};
+#elif ROCKET_R10   /* (FM1010010: MELODY after LINE 2 SOUND, on LFO) */
+enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
+       PG_LINE_B, PG_LINE_BS, PG_MELODY, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
+static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PERC", "EVENTS", "ATMOS",
+                                             "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "MELODY", "MIX", "ECHO", "GLOBAL"};
+static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO,
+                                        B_LFO, B_EDIT, B_FX, B_GLO};
 #else
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
        PG_LINE_B, PG_LINE_BS, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
@@ -321,6 +328,9 @@ static int page_par(int p, int k)
         {P_LINE_DENSITY, P_LINE_MUTATE, P_LINE_RANGE, P_LINE_SLIDE},
         {P_LB_MODE, P_LB_LEVEL, P_LB_OCT, P_LB_DENSITY},   /* LINE 2: the line's second voice */
         {P_LB_TONE, P_LB_DECAY, P_LB_MOD, P_LB_DRIVE},   /* LINE 2 SOUND: its sound */
+#if ROCKET_R10
+        {P_R10_SPLIT, P_R10_BUBA, P_R10_BUBB, P_R10_AGE},   /* MELODY: the song on two tracks, each's bubble, the resting */
+#endif
 #if ROCKET_HITIGER
         {P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH},   /* ACID: the acid voice */
         {P_ST_AGE, P_ST_DEPTH, P_ST_ARC, P_ST_MELODY},   /* STORY: the resting parts' fading, the long story */
@@ -592,6 +602,26 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         }
     }
 #endif
+#if ROCKET_R10
+    else if (p == P_R10_SPLIT) {
+        static const char *const SP[4] = {"LINE ONLY", "TURNS", "HIGH LOW", "DOUBLE"};
+        str_put(t, 12, SP[clamp(v, 0, 3)]);
+    } else if (p == P_R10_AGE) {
+        static const char *const AG[4] = {"OFF", "16 BARS", "32 BARS", "64 BARS"};
+        str_put(t, 12, AG[clamp(v, 0, 3)]);
+    } else if (p == P_R10_BUBA || p == P_R10_BUBB) {   /* FOLD 40 .. CLEAN .. BUBBLE 40 */
+        int a = v < 50 ? (50 - v) * 2 : (v - 50) * 2;
+        uint32_t n = v == 50 ? str_put(t, 12, "CLEAN") : str_put(t, 12, v < 50 ? "FOLD " : "BUBBLE ");
+        if (v != 50) {
+            if (a >= 100)
+                t[n++] = '1';
+            if (a >= 10)
+                t[n++] = (char)('0' + a / 10 % 10);
+            t[n++] = (char)('0' + a % 10);
+            t[n] = 0;
+        }
+    }
+#endif
     else if (p >= P_BREAKS && p <= P_GAP && ps_phase_name(p, v))
         str_put(t, 12, ps_phase_name(p, v));
     else if ((p == P_KICK_TUNE || p == P_EV_PITCH) && v > 0) {
@@ -793,6 +823,26 @@ static void ht_preset_apply(int k)       /* a preset: OSC's and FILTER's eight k
 }
 static const char *const HT_PRE_NAME[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
 #endif
+#if ROCKET_R10
+/* FM1010010's AGE: the melody's knobs (LINE's four pages, MELODY) resting past AGE's bars: it sinks into its echo */
+static uint32_t rx_touched;
+static void rx_age_ui(void)
+{
+    static uint32_t last;
+    uint32_t now = plat_ms(), bar_ms = (uint32_t)(240000 / (ps_bpm() > 60 ? ps_bpm() : 200)), rest;
+    int age = set.par[P_R10_AGE];
+    float bars, a;
+    if (now - last < 100u)
+        return;
+    last = now;
+    if (!ps_playing() || !rx_touched)
+        rx_touched = now;              /* (stopped: no age) */
+    rest = age ? 16u << (age - 1) : 0u;
+    bars = (float)(now - rx_touched) / (float)bar_ms;
+    a = age ? (bars - (float)rest) / 16.0f : 0.0f;
+    ps_r10_age(a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a);
+}
+#endif
 static void knob_turn(int k, int32_t d)
 {
     int page = ui.page;
@@ -805,6 +855,10 @@ static void knob_turn(int k, int32_t d)
     ui.redraw = 1;
 #if ROCKET_HITIGER
     ht_touch_page(page);
+#endif
+#if ROCKET_R10
+    if ((page >= PG_LINE && page <= PG_LINE_BS) || page == PG_MELODY)
+        rx_touched = plat_ms();
 #endif
     if (page == PG_GLOBAL) {
         if (k == 0)
@@ -1251,6 +1305,9 @@ static void input(void)
 #if ROCKET_HITIGER
     ht_xy_ui();
     ht_age_ui();
+#endif
+#if ROCKET_R10
+    rx_age_ui();
 #endif
     keys = touch_keys();
     down = btn & ~ui.btn;
@@ -2042,7 +2099,7 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
         float f = (float)(e16 % 60000u) / 60000.0f, e = 1.0f - (1.0f - f) * (1.0f - f) * (1.0f - f);
         int32_t flow = (int32_t)(((float)(n % FACE_TURN) + e) * (float)HUE_FULL / (float)FACE_TURN);
         int32_t dim = layers & LOGO_CHARS ? 13 : 17, b, l;
-#if ROCKET_HITIGER
+#if ROCKET_HITIGER || ROCKET_R10
         static const int16_t UA_HUE[3] = {1280, 420, 820};   /* FM1010010: acid magenta, acid green, cyan */
 #else
         static const int16_t UA_HUE[3] = {0, 232, 968};   /* ROCKET TIGER: the embroidery's red, yellow, blue */
@@ -2096,7 +2153,7 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
             }
         }
         if (pt == 1 && (layers & LOGO_NAME)) {   /* the band: black, a rainbow's edge above and below, the name in it */
-#if ROCKET_HITIGER   /* FM1010010 (R in binary after FM1): FM1 white, the code in acid, magenta to green */
+#if ROCKET_HITIGER || ROCKET_R10   /* FM1010010 (R in binary after FM1): FM1 white, the code in acid, magenta to green */
             int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, "FM1010010");
             cv_rect(0, by, 240, 28, RGB(0, 0, 0));
             cv_rect(0, by, 240, 2, hsv(1280, 255, 255));
@@ -2135,7 +2192,7 @@ void app_ui_init(void)
         skip = LOGO_STEP;
     }
 #endif
-#if ROCKET_HITIGER
+#if ROCKET_HITIGER || ROCKET_R10
     ui.logo_layers = skip ? LOGO_FACE | LOGO_NAME : LOGO_FACE;   /* (FM1010010: no big letters, the name's band) */
 #else
     ui.logo_layers = skip ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
@@ -2194,7 +2251,7 @@ void app_frame(void)
     if (ui.logo_until) {                     /* the logo, a moment more: its layers one by one */
         if ((int32_t)(now - ui.logo_until) < 0) {
             uint32_t el = now - ui.logo_at,
-#if ROCKET_HITIGER
+#if ROCKET_HITIGER || ROCKET_R10
                      want = el >= LOGO_STEP ? LOGO_FACE | LOGO_NAME : LOGO_FACE;
 #else
                      want = el >= 2u * LOGO_STEP ? LOGO_ALL : el >= LOGO_STEP ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
