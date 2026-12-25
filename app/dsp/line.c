@@ -830,8 +830,22 @@ static void ln_step(const world_t *w, uint32_t t, uint32_t bar, uint32_t rb, uin
                 fe.hold = (float)h;
                 while (n > 24)
                     n -= 12;
+#if ROCKET_R10
+                {   /* FM1010010's SPLIT: the song on LINE alone; by turns, two bars each (LINE 2 answering); its high
+                     * notes on LINE 2; or LINE 2 doubling it an octave down */
+                    int sp = par[P_R10_SPLIT], b = sp == 1 ? (int)(rb / 2u % 2u) : sp == 2 ? n >= 7 : 0;
+                    if (b)
+                        lb_strike(w, n, k % 4u == 0u, 0, 0, 1.0f);
+                    else
+                        ln_strike(w, &LNA, s.type[PART_LINE], note_hz(m.root + s.lift + w->line_oct + n) / PS_SR,
+                                  k % 4u == 0u, 0, 0, LN_PAN_A, &fe);
+                    if (sp == 3)
+                        lb_strike(w, n - 12, 0, 0, 0, 0.6f);
+                }
+#else
                 ln_strike(w, &LNA, s.type[PART_LINE], note_hz(m.root + s.lift + w->line_oct + n) / PS_SR,
                           k % 4u == 0u, 0, 0, LN_PAN_A, &fe);
+#endif
                 ps_ui.hits[HIT_LINE]++;
             }
         }

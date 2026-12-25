@@ -8,3 +8,9 @@
 #ifndef ROCKET_HITIGER
 #define ROCKET_HITIGER 0
 #endif
+/* FM1010010 (tools/make_puma.py hitiger): ROCKET PUMA as it is (its bass and kick), the melody on two tracks (LINE and
+ * LINE 2 by turns, high and low, or doubled), each bubbling (a resonant band on an LFO) or folded, a touch softer; the
+ * events quieter and rarer; the melody alone sinking into its echo when its knobs rest. 1 in its copy */
+#ifndef ROCKET_R10
+#define ROCKET_R10 0
+#endif

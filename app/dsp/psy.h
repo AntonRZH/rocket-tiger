@@ -94,6 +94,12 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
        P_BD_PERC, P_BD_EV, P_BD_ATMOS, P_BD_LINE,            /* BEND 2: the same for the percussion, the events, the
                                                               * atmos, the line (and LINE 2) */
 #endif
+#if ROCKET_R10
+       P_R10_SPLIT, P_R10_BUBA, P_R10_BUBB, P_R10_AGE,       /* MELODY: SPLIT (the song on LINE alone; by turns, two bars
+                                                              * each; high notes on LINE 2; doubled an octave down), the
+                                                              * two tracks' BUBBLE (left FOLD, right BUBBLE), AGE (the
+                                                              * melody resting this many bars sinks into its echo) */
+#endif
        P_NPARAMS };
 #if ROCKET_HITIGER
 void ps_ht_note(int note, int vel, int on);   /* the keys' (and MIDI's) note to what PLAY plays (MIDI's note number) */
@@ -102,6 +108,9 @@ void ps_ht_xy_touch(int on);                  /* the phone's finger on the pad (
 void ps_ht_chapter(void);                     /* the story's next chapter (LFO held on ACID, STORY) */
 void ps_ht_age(int group, float a);           /* AGE: a group's resting (0 .. 1): the keys' synth, ACID, LINE, EVENTS, ATMOS */
 int ps_ht_story(void);                        /* the story's chapter (0..3) and its bar in it: chapter * 1000 + bar */
+#endif
+#if ROCKET_R10
+void ps_r10_age(float a);              /* FM1010010: the melody resting (0 .. 1) */
 #endif
 typedef struct {
     const char *name;

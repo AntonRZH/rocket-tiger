@@ -265,6 +265,9 @@ static const ps_param_t PAR[P_NPARAMS] = {
     {"AGE", 0, 3, 2}, {"DEPTH", 0, 100, 60}, {"ARC", 0, 3, 1}, {"MELODY", 0, 100, 60},
     {"PERC", 0, 100, 50}, {"EVENTS", 0, 100, 50}, {"ATMOS", 0, 100, 50}, {"LINE", 0, 100, 50},
 #endif
+#if ROCKET_R10
+    {"SPLIT", 0, 3, 1}, {"BUBBLE 1", 0, 100, 78}, {"BUBBLE 2", 0, 100, 72}, {"AGE", 0, 3, 2},
+#endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
 static const uint8_t BUILD_BARS[3] = {2, 4, 8};           /* P_BUILD_LEN */
@@ -475,6 +478,9 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 static int ev_density_now(const world_t *w)
 {
     float k = (float)par[P_EV_DENSITY] / 50.0f * (1.0f + 0.6f * m.energy) * (s.sec == SEC_BREAK ? 0.5f : 1.0f);
+#if ROCKET_R10
+    k *= 0.5f;                         /* (FM1010010: the events half as often) */
+#endif
     return clampi((int)((float)w->ev_density * k + 0.5f), 0, 24);
 }
 static int ev_runs_now(const world_t *w)
@@ -3242,6 +3248,58 @@ static void tempo(const world_t *w)
     coefs(w);
 }
 
+#if ROCKET_R10
+/* FM1010010: the melody's two tracks bent (MELODY's BUBBLE 1 and 2: left FOLD, swelling on a two-bar LFO; right BUBBLE,
+ * a resonant band sweeping on an LFO that quickens as it goes up, a bar .. a sixteenth; quickly in, slowly out), and its
+ * resting (AGE: out over seconds, back in ~0.6 s, never a jump) */
+static float rx_a[2], rx_b[2], rx_ls, rx_phs, rx_ph[2], rx_fc[2], rx_st[2][2][2], rx_lp[2], rx_age;
+static volatile float rx_age_to;
+void ps_r10_age(float a) { rx_age_to = a; }
+static void rx_ctrl(void)              /* every 32 samples */
+{
+    static uint32_t n;
+    float up = 0.0157f, dn = 0.00044f, tl;   /* (~40 ms, ~1.5 s) */
+    int k;
+    if (n++ % 32u)
+        return;
+    tl = fm_maxf(s.tick_len, 1.0f);
+    if ((rx_phs += 32.0f / (tl * (float)TPBAR * 2.0f)) >= 1.0f)
+        rx_phs -= 1.0f;
+    rx_ls = 0.6f + 0.4f * fm_sin_turns(rx_phs);
+    for (k = 0; k < 2; k++) {
+        int v = par[k ? P_R10_BUBB : P_R10_BUBA];
+        float ta = v < 50 ? (float)(50 - v) / 50.0f : 0.0f, tb = v > 50 ? (float)(v - 50) / 50.0f : 0.0f, hz;
+        rx_a[k] += (ta - rx_a[k]) * (ta > rx_a[k] ? up : dn);
+        rx_b[k] += (tb - rx_b[k]) * (tb > rx_b[k] ? up : dn);
+        if ((rx_ph[k] += 32.0f / (tl * (float)TPBAR * fm_exp2f(-4.0f * tb))) >= 1.0f)
+            rx_ph[k] -= 1.0f;
+        hz = 300.0f * fm_exp2f(3.8f * (0.5f + 0.5f * fm_sin_turns(rx_ph[k] + 0.37f * (float)k)));   /* (300 Hz .. ~4.2 kHz) */
+        rx_fc[k] = fm_minf(6.2831853f * hz / PS_SR, 0.7f);
+    }
+    {
+        float t = par[P_R10_AGE] ? rx_age_to : 0.0f;
+        rx_age += (t - rx_age) * (t > rx_age ? 0.00064f : 0.0012f);
+    }
+}
+static float rx_bend(int k, int ch, float x)
+{
+    float a = rx_a[k], b = rx_b[k];
+    if (a > 0.003f) {                  /* FOLD: into a triangle fold, the level kept */
+        float g = 1.0f + 5.0f * a * rx_ls, y = x * g + 1.0f, f;
+        y -= 4.0f * (float)(int32_t)(y * 0.25f + (y < 0.0f ? -1.0f : 0.0f));
+        f = (y > 2.0f ? 4.0f - y : y) - 1.0f;
+        x += (f * (1.0f - 0.25f * a) - x) * fm_minf(1.0f, 2.0f * a);
+    }
+    if (b > 0.003f) {                  /* BUBBLE: a Chamberlin band-pass, resonant, swept */
+        float *st = rx_st[k][ch], hp = x - st[0] - 0.2f * st[1];
+        st[1] += rx_fc[k] * hp;
+        st[0] += rx_fc[k] * st[1];
+        st[1] = fm_clampf(st[1], -4.0f, 4.0f);
+        x = x * (1.0f - 0.7f * b) + 1.7f * b * st[1];
+    }
+    return x;
+}
+#endif
 void ps_render(float *outl, float *outr, uint32_t n)
 {
     const world_t *w = &W[world];
@@ -3263,6 +3321,8 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #endif
                     HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, 0.8f * HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,
                     0.82f * HT_SYNG * (float)par[P_LINE_LEVEL] / 70.0f,   /* (what squeals, a touch softer) */
+#elif ROCKET_R10   /* (the events quieter) */
+                    (float)par[P_PERC_LEVEL] / 80.0f, 0.55f * (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
 #else
                     (float)par[P_PERC_LEVEL] / 80.0f, (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
 #endif
@@ -3464,7 +3524,14 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #endif
             {   /* the line: softer in a break, and more of it into the echo */
                 float lg = line_g * pg[PART_LINE] * (s.sec == SEC_BREAK ? 0.6f : 1.0f);
+#if ROCKET_R10
+                float bl0 = 0.0f, br0 = 0.0f;
+                rx_ctrl();
+#endif
                 send += ln_render(w, dt, &ll, &lr) * lg * (s.sec == SEC_MAIN ? 0.5f : 1.2f) * line_send;
+#if ROCKET_R10
+                ll = rx_bend(0, 0, ll), lr = rx_bend(0, 1, lr);   /* (LINE: its bubble) */
+#endif
                 if (LNB.t >= 0.0f) {   /* B (LINE 2) */
                     ln_par_t bp;
                     bp.wet = cf.lb_wet, bp.k = cf.lb_k, bp.g = cf.lb_g;
@@ -3472,11 +3539,24 @@ void ps_render(float *outl, float *outr, uint32_t n)
     #if ROCKET_HITIGER   /* (LINE 2's level riding the story's slow wave) */
                 send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f * fm_clampf(1.0f + 0.9f * (float)par[P_ST_DEPTH] / 100.0f *
                                   (ht_story_cv - 0.5f), 0.2f, 1.6f), dt, &ll, &lr) * lg *
+#elif ROCKET_R10   /* (LINE 2 apart, its own bubble) */
+                send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f, dt, &bl0, &br0) * lg *
 #else
                 send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f, dt, &ll, &lr) * lg *
 #endif
                             (s.sec == SEC_MAIN ? 0.5f : 1.2f) * line_send;
                 }
+#if ROCKET_R10
+                ll += rx_bend(1, 0, bl0);
+                lr += rx_bend(1, 1, br0);
+                rx_lp[0] += (ll - rx_lp[0]) * 0.55f;   /* (the melody's top softened: no squeal, ~6 kHz) */
+                rx_lp[1] += (lr - rx_lp[1]) * 0.55f;
+                ll = rx_lp[0] * 0.8f;
+                lr = rx_lp[1] * 0.8f;
+                send += 0.6f * (ll + lr) * lg * rx_age;   /* (AGE: resting, into the echo, fading) */
+                ll *= 1.0f - 0.85f * rx_age;
+                lr *= 1.0f - 0.85f * rx_age;
+#endif
                 ll *= lg;
                 lr *= lg;
 #if ROCKET_HITIGER
