@@ -1,5 +1,5 @@
 # ROCKET TIGER: the FM-1 package on every push to main (or by hand), built by the shared FM-1 builder (the JieLi
-# toolchain and the AC79 SDK set up there), then a GitHub release build-N with rocket_tiger-1.N.fwsc and rocket_puma-1.N.fwsc.
+# toolchain and the AC79 SDK set up there), then a GitHub release build-N with rocket_tiger-1.N.fwsc, rocket_puma-1.N.fwsc and rocket_hitiger-1.N.fwsc.
 name: rocket-build
 
 on:
@@ -31,6 +31,10 @@ jobs:
         python3 tools/make_puma.py
         python3 base/tools/build.py puma --release "$version"
         cp "puma/build/rocket_puma-$version.fwsc" build/release-assets/
+        # ROCKET HITIGER: hi-tech at 200 BPM, the same engine with its own (tools/make_puma.py hitiger)
+        python3 tools/make_puma.py hitiger
+        python3 base/tools/build.py hitiger --release "$version"
+        cp "hitiger/build/rocket_hitiger-$version.fwsc" build/release-assets/
       packages: build/release-assets/*
 
   release:
