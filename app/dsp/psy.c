@@ -260,7 +260,7 @@ static const ps_param_t PAR[P_NPARAMS] = {
     {"INSTR", 0, 5, 1}, {"PRESET", 0, 7, 0}, {"GLIDE", 0, 100, 20}, {"LEVEL", 0, 100, 70},
     {"WAVE", 0, 100, 50}, {"DETUNE", 0, 100, 65}, {"FOLD", 0, 100, 50}, {"DRIVE", 0, 100, 40},
     {"CUTOFF", 0, 100, 70}, {"RESO", 0, 100, 30}, {"ENV", 0, 100, 35}, {"DECAY", 0, 100, 50},
-    {"SHOUT", 0, 6, 6}, {"EVERY", 0, 3, 2}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
+    {"SHOUT", 0, 7, 6}, {"EVERY", 0, 3, 2}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
     {"X", 0, 100, 50}, {"Y", 0, 100, 50}, {"MODE", 0, 3, 0}, {"AMOUNT", 0, 100, 0},
     {"AGE", 0, 3, 2}, {"DEPTH", 0, 100, 60}, {"ARC", 0, 3, 1}, {"MELODY", 0, 100, 60},
 #endif
@@ -1773,6 +1773,7 @@ static void ht_kfill_draw(uint32_t rb) /* a bar begins: the kick's fill at a 16-
  * dropping from up to two octaves above (ENV's right: a zap). The pairs either side of a knob's middle each fade in
  * quickly and out slowly (40 ms, 1.5 s): a knob swung back leaves its sound to die away. */
 static void ht_shout_go(int prog, int semis);
+static int ht_vox_ok(void);
 typedef struct {
     float ph[3], sl, sph, fph, fmp, inc, inc_to, env, amp, lp, bp, lps[2], acc, zap, hold[2], hc, glide;
     uint8_t on, gate, lite;            /* (lite: one saw, the filter once a sample: the riff's, the CPU's sake) */
@@ -1874,7 +1875,10 @@ static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI 
     }
     if (inst == 5) {                   /* VOICE: a shout, its pitch the key's */
         if (on)
-            ht_shout_go(1 + (note % 12) % 5, note - 60);
+        {
+            int k = (note % 12) % (ht_vox_ok() ? 6 : 5);   /* (the keys: the five shouts, and the player's own) */
+            ht_shout_go(k == 5 ? 7 : k + 1, note - 60);
+        }
         return;
     }
     if (inst < 1 || inst > 3)
@@ -2369,7 +2373,7 @@ static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: 
     int k;
     if (n++ % 32u)
         return;
-    for (k = 0; k < 3; k++) {          /* AGE: out over seconds, back in a third of one */
+    for (k = 0; k < 5; k++) {          /* AGE: out over seconds, back in a third of one */
         float tv = par[P_ST_AGE] ? ht_agev[k] : 0.0f;
         ht_ages[k] += (tv - ht_ages[k]) * (tv > ht_ages[k] ? 0.00064f : 0.0064f);
     }
@@ -2509,11 +2513,81 @@ static const sh_prog_t HT_SHOUTS[6] = {
                                       {VA, 1.0f, 0.3f, 9.0f}}},                                              /* HA-HA */
 };
 static struct { float t, dur, ph, semis, f[3], bp[3][2], amp, sub; uint8_t prog, on; } sh;
+/* MINE: the player's own shout, a block FM1 Pocket writes into the package (behind RKHITIGER-VOX-01): its length in
+ * samples, its rate, IMA ADPCM (4 bits a sample) after; up to 2 s at 16 kHz. Played at its pitch moved by PITCH (and the
+ * key's, under VOICE) */
+#define HT_VOX_CAP 16384u
+typedef struct { uint8_t magic[16]; uint32_t len; uint16_t rate; uint8_t fmt, gain; uint8_t d[HT_VOX_CAP]; } ht_vox_t;
+static const union { uint8_t b[sizeof(ht_vox_t)]; ht_vox_t v; } HT_VOX_RAW __attribute__((used, aligned(4))) = {
+    {'R', 'K', 'H', 'I', 'T', 'I', 'G', 'E', 'R', '-', 'V', 'O', 'X', '-', '0', '1'}};
+static const ht_vox_t *volatile ht_vox = &HT_VOX_RAW.v;   /* (read through: the app rewrites it in the package) */
+static struct { float pos, step, s0, s1; uint32_t at; int32_t pred; int idx; uint8_t on; } vx;
+static const int16_t IMA_STEP[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55,
+    60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598,
+    658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026,
+    4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
+    24623, 27086, 29794, 32767};
+static const int8_t IMA_ADJ[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
+static int ht_vox_ok(void) { const ht_vox_t *v = ht_vox; return v->fmt == 1u && v->len > 100u && v->len <= 2u * HT_VOX_CAP && v->rate >= 8000u; }
+static float vx_next(void)             /* the next sample decoded */
+{
+    const ht_vox_t *v = ht_vox;
+    uint32_t i = vx.at++;
+    int code = v->d[i >> 1] >> (4 * (i & 1)) & 15, step = IMA_STEP[vx.idx], diff = step >> 3;
+    if (code & 4)
+        diff += step;
+    if (code & 2)
+        diff += step >> 1;
+    if (code & 1)
+        diff += step >> 2;
+    vx.pred = clampi(code & 8 ? vx.pred - diff : vx.pred + diff, -32768, 32767);
+    vx.idx = clampi(vx.idx + IMA_ADJ[code & 7], 0, 88);
+    return (float)vx.pred / 32768.0f;
+}
+static void ht_vox_go(int semis)
+{
+    const ht_vox_t *v = ht_vox;
+    if (!ht_vox_ok())
+        return;
+    vx.at = 0;
+    vx.pred = 0;
+    vx.idx = 0;
+    vx.pos = 0.0f;
+    vx.s0 = 0.0f;
+    vx.s1 = vx_next();
+    vx.step = (float)v->rate / PS_SR * fm_exp2f(((float)semis + (float)(par[P_VO_PITCH] - 12)) / 12.0f);
+    vx.on = 1;
+}
+static float ht_vox_play(void)
+{
+    float y;
+    if (!vx.on)
+        return 0.0f;
+    vx.pos += vx.step;
+    while (vx.pos >= 1.0f) {
+        vx.pos -= 1.0f;
+        if (vx.at >= ht_vox->len) {
+            vx.on = 0;
+            return 0.0f;
+        }
+        vx.s0 = vx.s1;
+        vx.s1 = vx_next();
+    }
+    y = vx.s0 + (vx.s1 - vx.s0) * vx.pos;
+    return y * 0.9f;
+}
 static void ht_shout_go(int prog, int semis)
 {
     static uint8_t mix;
     if (prog == 6)
+        prog = 1 + (int)(mix++ % (ht_vox_ok() ? 6u : 5u));
+    if (prog == 7 || prog == 6) {      /* MINE (and MIX's sixth): the player's own */
+        if (ht_vox_ok()) {
+            ht_vox_go(semis);
+            return;
+        }
         prog = 1 + (int)(mix++ % 5u);
+    }
     if (prog < 1 || prog > 5)
         return;
     sh.prog = (uint8_t)prog;
@@ -2522,7 +2596,9 @@ static void ht_shout_go(int prog, int semis)
     sh.semis = (float)semis;
     sh.on = 1;
 }
-static float ht_shout(void)            /* a sample of it (mono) */
+static float ht_shout_synth(void);
+static float ht_shout(void) { return ht_shout_synth() + ht_vox_play(); }
+static float ht_shout_synth(void)      /* a sample of it (mono) */
 {
     const sh_prog_t *p;
     const sh_seg_t *g;
@@ -3458,6 +3534,14 @@ void ps_render(float *outl, float *outr, uint32_t n)
             send = 0.5f * (el + er) * ev_g * send_g * pg[PART_EVENTS] + perc_g * (l + r) * perc_send;
             el *= pg[PART_EVENTS];
             er *= pg[PART_EVENTS];
+#if ROCKET_HITIGER
+            {   /* AGE: the events resting, into the echo, fading */
+                float ag = 1.0f - 0.85f * ht_ages[3];
+                send += 0.6f * (el + er) * ev_g * ht_ages[3];
+                el *= ag;
+                er *= ag;
+            }
+#endif
             {   /* the line: softer in a break, and more of it into the echo */
                 float lg = line_g * pg[PART_LINE] * (s.sec == SEC_BREAK ? 0.6f : 1.0f);
                 send += ln_render(w, dt, &ll, &lr) * lg * (s.sec == SEC_MAIN ? 0.5f : 1.2f) * line_send;
@@ -3514,6 +3598,10 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 pk[PART_EVENTS] = fm_maxf(pk[PART_EVENTS], ev_g * fm_maxf(fm_fabsf(el), fm_fabsf(er)));
                 pk[PART_LINE] = fm_maxf(pk[PART_LINE], fm_maxf(fm_fabsf(ll), fm_fabsf(lr)));
                 send += perc_g * riser(n, &l, &r) * 0.5f + abw[i] * a;
+#if ROCKET_HITIGER
+                a *= 1.0f - 0.85f * ht_ages[4];   /* (AGE: the atmos resting, fading, washing into the echo) */
+                send += abw[i] * a * 2.0f * ht_ages[4];
+#endif
                 al = abl[i] * a;
                 ar = abr[i] * a;
                 pk[PART_ATMOS] = fm_maxf(pk[PART_ATMOS], fm_maxf(fm_fabsf(al), fm_fabsf(ar)));
