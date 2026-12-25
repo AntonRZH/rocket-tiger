@@ -1892,7 +1892,7 @@ static void hs_trig(hs_t *v, float hz, float acc, int slide)
 }
 /* the notes' loop (REC, as the events' keys have it: tapped, from the next bar, up to four bars, REC again to close;
  * held, gone): what the keys play on the synth or the VOICE track, each note where it fell, again each time round */
-#define HT_TAKE_N 128u
+#define HT_TAKE_N 80u
 static uint32_t ht_take[HT_TAKE_N];    /* (a note, packed: its tick 10 bits, note 7, velocity 7, on 1, inst 3) */
 #define HTK_POS(e) ((int32_t)((e) & 0x3FFu))
 static uint32_t ht_take_n, ht_take_start = 0xFFFFFFFFu;
