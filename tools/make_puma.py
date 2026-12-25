@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SONGS, STEPS, REST, TIE = 8, 256, -128, 127
+SCALES = {'minor': 0, 'major': 1, 'harmonic': 2, 'dorian': 3, 'phrygian': 4}
+BPM = 150
 MAGIC = b'RKPUMA-SONGS-001'
 WORLDS = ['POLISSIA', 'CHORNOZEM', 'KHOLODNYI YAR', 'VERTEP', 'DNIPRO', 'TRYPILLIA', 'ZHAR-PTYTSIA', 'HOPAK']
 MODES = {'LEAD': 0, 'RIFF': 1, 'BOTH': 2}
@@ -51,7 +53,7 @@ def parse(path):
     for s in songs:
         tonic_name, mode = s['key'].split()
         tonic = NAMES[tonic_name[0]] + (1 if tonic_name[1:] == '#' else -1 if tonic_name[1:] == 'b' else 0)
-        ref = tonic - (3 if mode == 'major' else 0)   # a major song over its relative minor (the worlds are minor)
+        ref = tonic                                  # (the steps from the song's tonic; the firmware takes its key)
         steps = []
         for tok in expand(s['melody']).replace('|', ' ').split():
             if tok.startswith('[M:'):
@@ -67,20 +69,21 @@ def parse(path):
             while n > 19:
                 n -= 12
             steps += [n] + [TIE] * (d - 1)
-        out.append({'name': s['name'], 'world': WORLDS.index(s['world']), 'mode': MODES[s['mode']], 'steps': steps[:STEPS]})
+        out.append({'name': s['name'], 'world': WORLDS.index(s['world']), 'mode': MODES[s['mode']], 'steps': steps[:STEPS],
+                    'key': tonic % 12, 'scale': SCALES[mode]})
     return out
 
 
 def block(songs):
-    b = MAGIC + struct.pack('<I', len(songs))
+    b = MAGIC + struct.pack('<BBBB', len(songs), BPM, 0, 0)
     for k in range(SONGS):
         if k < len(songs):
             s = songs[k]
             st = s['steps'] + [REST] * (STEPS - len(s['steps']))
-            b += s['name'].encode('ascii')[:15].ljust(16, b'\0') + struct.pack('<BBBB', s['world'], s['mode'], len(s['steps']) & 255, len(s['steps']) >> 8)
+            b += s['name'].encode('ascii')[:15].ljust(16, b'\0') + struct.pack('<BBBBBBBB', s['world'], s['mode'], len(s['steps']) & 255, len(s['steps']) >> 8, s['key'], s['scale'], 0, 0)
             b += struct.pack('<%db' % STEPS, *st)
         else:
-            b += b'\0' * (16 + 4 + STEPS)
+            b += b'\0' * (16 + 8 + STEPS)
     return b
 
 
