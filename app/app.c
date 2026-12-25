@@ -517,7 +517,7 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         str_put(t, 12, v > 0 ? "+1 OCT" : v < 0 ? "-1 OCT" : "+0 OCT");
 #if ROCKET_HITIGER
     else if (p == P_HT_PROG) {
-        static const char *const PR[5] = {"OFF", "E-F#", "E-G-A", "E-D-C", "CHROMA"};
+        static const char *const PR[5] = {"OFF", "E-F#-F", "E-G-A", "E-D-C", "CHROMA"};
         str_put(t, 12, PR[clamp(v, 0, 4)]);
     } else if (p == P_HT_OCT) {
         static const char *const OC[3] = {"LOW", "HIGH", "PHRASE"};
