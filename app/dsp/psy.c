@@ -255,8 +255,8 @@ static const ps_param_t PAR[P_NPARAMS] = {
     {"TONE", 0, 100, 40}, {"DECAY", 0, 100, 35}, {"MOD", 0, 100, 0}, {"DRIVE", 0, 100, 50},
     {"RIFF", 0, 100, 50}, {"SWAP", 0, 100, 40}, {"DENSITY", 0, 100, 50}, {"MUTATE", 0, 100, 50},
 #if ROCKET_HITIGER
-    {"PROG", 0, 4, 1}, {"TURN", 0, 100, 50}, {"OCTAVE", 0, 2, 2}, {"STAB", 0, 100, 60},
-    {"LEVEL", 0, 100, 55}, {"CUTOFF", 0, 100, 40}, {"RESO", 0, 100, 65}, {"SPLASH", 0, 100, 45},
+    {"PROG", 0, 4, 1}, {"TURN", 0, 100, 60}, {"OCTAVE", 0, 2, 2}, {"STAB", 0, 100, 70},
+    {"LEVEL", 0, 100, 75}, {"CUTOFF", 0, 100, 35}, {"RESO", 0, 100, 85}, {"SPLASH", 0, 100, 70},
 #endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
@@ -1726,7 +1726,10 @@ static void ht_acid_step(uint32_t rb, uint32_t beat, uint32_t t)
     q = (rb % 2u) * 16u + beat * 4u + t / 6u;
     k = q + (rb / 8u) * 64u + (uint32_t)world * 4096u;
     if (s.sec == SEC_BUILD)
-        dens += 0.2f;
+        dens += 0.25f;
+    else if (s.sec == SEC_BREAK)       /* (the break: the acid more to the front) */
+        dens += 0.15f;
+    dens += 0.15f * m.energy;          /* (ENERGY: more of it) */
     if (vary_u(k, 0xAC1Du) >= dens) {  /* a rest: the note before let go */
         ac.on = 0;
         return;
@@ -1764,17 +1767,19 @@ static float ht_acid(void)             /* a sample of it */
         x -= u * u + u + u + 1.0f;
     }
     ac.env *= 1.0f - (7.0f + 6.0f * ac.acc) / PS_SR;   /* (~140 ms; an accent's quicker, higher) */
-    fc = 110.0f * fm_exp2f(cut * 5.2f + ac.env * (1.8f + 1.6f * ac.acc));
+    if (s.sec == SEC_BUILD && s.sec_len)   /* a build: the filter opening as it rises */
+        cut += 0.45f * ((float)s.sec_bar + 0.25f * (float)(s.tick / TPB % 4u)) / (float)s.sec_len;
+    fc = 110.0f * fm_exp2f(cut * 5.2f + ac.env * (2.2f + 2.0f * ac.acc));
     fc = fm_minf(fc, 0.11f * PS_SR);
     f = 3.14159265f * fc / PS_SR;      /* (twice over a sample: a Chamberlin's, steady up there) */
-    qd = 2.0f - 1.9f * res;
+    qd = 2.0f - 1.94f * res;           /* (high: near singing on its own, the squelch) */
     for (i = 0; i < 2; i++) {
         float hp = x - ac.lp - qd * ac.bp;
         ac.bp += f * hp;
         ac.lp += f * ac.bp;
     }
-    y = ac.lp * (1.0f + 0.6f * ac.acc);
-    y = y / (1.0f + fm_fabsf(y));      /* (squelched a little) */
+    y = ac.lp * (1.4f + 1.2f * res + 0.8f * ac.acc);   /* driven: the more resonance, the harder */
+    y = y / (1.0f + fm_fabsf(y));      /* (squelched) */
     return y * ac.amp;
 }
 #endif
@@ -2841,7 +2846,7 @@ void ps_render(float *outl, float *outr, uint32_t n)
             }
 #if ROCKET_HITIGER
             {   /* ACID: on the line's track, its splash into the echo */
-                float a = ht_acid() * (float)par[P_AC_LEVEL] / 100.0f * 0.4f * pg[PART_LINE];
+                float a = ht_acid() * (float)par[P_AC_LEVEL] / 100.0f * 0.6f * pg[PART_LINE];
                 ll += a;
                 lr += a;
                 send += a * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f);
