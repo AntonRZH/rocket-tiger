@@ -19,10 +19,10 @@ VARIANTS = {   # (the songs, the folder, the build's name, its identity, its spl
                  logo=('ПУ', 'МА'), hitiger=0, bpm=150,
                  tagline="ROCKET PUMA: ROCKET TIGER playing your own songs, written in FM1 Pocket's composer",
                  description="ROCKET PUMA: ROCKET TIGER's generative psytrance playing the songs written in FM1 Pocket's composer: each one bound to a world (its arrangement) and played as the line, as the riff, or both by turns. Eight Ukrainian songs to start with."),
-    'hitiger': dict(songs='hitiger_songs.txt', dst='hitiger', name='ROCKET_HITIGER', prefix='FM-1_3808', usb='ROCKET HITIGER FM-1',
+    'hitiger': dict(songs='hitiger_songs.txt', dst='hitiger', name='FM1010010', prefix='FM-1_3808', usb='FM1010010',
                     logo=('ХАЙ', 'ТАЙ'), hitiger=1, bpm=200,
-                    tagline='ROCKET HITIGER: hi-tech at 200 BPM from ROCKET TIGER: Phrygian rolling bass, acid splashes, eight patterns',
-                    description="ROCKET HITIGER: ROCKET TIGER turned hi-tech (200 BPM, E Phrygian): the bass rolling and turning up before every kick, the roots moving E, F#, A, a stab before the kick, the kick's fills, a break that keeps the bass, an acid voice splashing over it. Eight patterns, one track: they change at the drop after a build. FM1 Pocket's composer writes their melodies."),
+                    tagline='FM1010010 (R in binary): a hi-tech psytrance synth for live sets, 200 BPM, from ROCKET TIGER',
+                    description="FM1010010 (ROCKET HITIGER): ROCKET TIGER turned hi-tech (200 BPM, E Phrygian): the bass rolling and turning up before every kick, the roots moving E, F#, A, a stab before the kick, the kick's fills, a break that keeps the bass, an acid voice splashing over it. Eight patterns, one track: they change at the drop after a build. FM1 Pocket's composer writes their melodies."),
 }
 MAGIC = b'RKPUMA-SONGS-001'
 WORLDS = ['POLISSIA', 'CHORNOZEM', 'KHOLODNYI YAR', 'VERTEP', 'DNIPRO', 'TRYPILLIA', 'ZHAR-PTYTSIA', 'HOPAK']
