@@ -260,11 +260,11 @@ static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_HOME, B_SEQ, B_SEQ, B_
                                         B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_LFO, B_EDIT, B_FX, B_FX, B_GLO};
 #elif ROCKET_R10   /* (FM1010010: MELODY after LINE 2 SOUND, on LFO) */
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
-       PG_LINE_B, PG_LINE_BS, PG_MELODY, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
+       PG_LINE_B, PG_LINE_BS, PG_MELODY, PG_ACID, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
 static const char *const PAGE_NAME[NPAGE] = {"MAIN", "GROOVE", "BREAK", "BUILD", "AUTO", "KICK", "BASS", "PERC", "EVENTS", "ATMOS",
-                                             "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "MELODY", "MIX", "ECHO", "GLOBAL"};
+                                             "LINE", "LINE SEQ", "LINE 2", "LINE 2 SOUND", "MELODY", "ACID", "MIX", "ECHO", "GLOBAL"};
 static const uint8_t PAGE_BTN[NPAGE] = {B_HOME, B_HOME, B_SEQ, B_SEQ, B_SEQ, B_SEL, B_SEL, B_ENV, B_ENV, B_ENV, B_LFO, B_LFO, B_LFO, B_LFO,
-                                        B_LFO, B_EDIT, B_FX, B_GLO};
+                                        B_LFO, B_LFO, B_EDIT, B_FX, B_GLO};
 #else
 enum { PG_MAIN, PG_GROOVE, PG_BREAK, PG_BUILD, PG_AUTO, PG_KICK, PG_BASS, PG_PERC, PG_EVENTS, PG_ATMOS, PG_LINE, PG_LINE_SEQ,
        PG_LINE_B, PG_LINE_BS, PG_MIX, PG_ECHO, PG_GLOBAL, NPAGE };
@@ -330,6 +330,7 @@ static int page_par(int p, int k)
         {P_LB_TONE, P_LB_DECAY, P_LB_MOD, P_LB_DRIVE},   /* LINE 2 SOUND: its sound */
 #if ROCKET_R10
         {P_R10_SPLIT, P_R10_BUBA, P_R10_BUBB, P_R10_AGE},   /* MELODY: the song on two tracks, each's bubble, the resting */
+        {P_R10_ACID, P_R10_CUT, P_R10_LFO, P_R10_DEPTH},   /* ACID: the 303 filter, its cutoff, its LFO (broken), how far */
 #endif
 #if ROCKET_HITIGER
         {P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH},   /* ACID: the acid voice */
@@ -606,6 +607,10 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
     else if (p == P_R10_SPLIT) {
         static const char *const SP[4] = {"LINE ONLY", "TURNS", "HIGH LOW", "DOUBLE"};
         str_put(t, 12, SP[clamp(v, 0, 3)]);
+    } else if (p == P_R10_LFO) {
+        static const char *const LF[8] = {"BROKEN 1/8", "BROKEN 1/4", "BROKEN 1/2", "BROKEN BAR", "STEPS 1/8", "STEPS 1/4",
+                                          "SAW BAR", "SAW 2 BARS"};
+        str_put(t, 12, LF[clamp(v, 0, 7)]);
     } else if (p == P_R10_AGE) {
         static const char *const AG[4] = {"OFF", "16 BARS", "32 BARS", "64 BARS"};
         str_put(t, 12, AG[clamp(v, 0, 3)]);
@@ -857,7 +862,7 @@ static void knob_turn(int k, int32_t d)
     ht_touch_page(page);
 #endif
 #if ROCKET_R10
-    if ((page >= PG_LINE && page <= PG_LINE_BS) || page == PG_MELODY)
+    if ((page >= PG_LINE && page <= PG_LINE_BS) || page == PG_MELODY || page == PG_ACID)
         rx_touched = plat_ms();
 #endif
     if (page == PG_GLOBAL) {
