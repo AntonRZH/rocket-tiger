@@ -171,7 +171,11 @@ static void settings_defaults(void)
     set.world = 2;                       /* COLD SIGNAL */
     set.lights = 1;
     set.flags = 0;
+#if ROCKET_HITIGER
+    set.theme = 2;                       /* ACID (FM1010010) */
+#else
     set.theme = 0;                       /* UA (ROCKET TIGER) */
+#endif
     for (p = 0; p < P_NPARAMS; p++)
         set.par[p] = ps_param(p)->def;
     set.auto_len = 1;                    /* AUTO: 60 minutes, a random seed */
@@ -552,8 +556,8 @@ static void par_text(int p, int v, char *t)   /* a parameter's value as the scre
         static const char *const PRE[8] = {"SUPERSAW", "ACID 303", "FM LASER", "GROWL", "ZAP DOWN", "BELL", "SQUELCH", "HOOVER"};
         str_put(t, 12, PRE[clamp(v, 0, 7)]);
     } else if (p == P_VO_SHOUT) {
-        static const char *const SH[7] = {"OFF", "AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "MIX"};
-        str_put(t, 12, SH[clamp(v, 0, 6)]);
+        static const char *const SH[8] = {"OFF", "AUM", "EEE-AAA", "RAAA", "TAAA", "HA-HA", "MIX", "MINE"};
+        str_put(t, 12, SH[clamp(v, 0, 7)]);
     } else if (p == P_VO_EVERY) {
         static const char *const EV[4] = {"2 AND 4", "1 BAR", "2 BARS", "4 BARS"};
         str_put(t, 12, EV[clamp(v, 0, 3)]);
@@ -2035,7 +2039,11 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
         float f = (float)(e16 % 60000u) / 60000.0f, e = 1.0f - (1.0f - f) * (1.0f - f) * (1.0f - f);
         int32_t flow = (int32_t)(((float)(n % FACE_TURN) + e) * (float)HUE_FULL / (float)FACE_TURN);
         int32_t dim = layers & LOGO_CHARS ? 13 : 17, b, l;
+#if ROCKET_HITIGER
+        static const int16_t UA_HUE[3] = {1280, 420, 820};   /* FM1010010: acid magenta, acid green, cyan */
+#else
         static const int16_t UA_HUE[3] = {0, 232, 968};   /* ROCKET TIGER: the embroidery's red, yellow, blue */
+#endif
         uint32_t step = (uint32_t)(flow * FACE_TURN / HUE_FULL);   /* (the colours step outward a band a sixteenth) */
         for (b = 0; b < 16; b++)
             for (l = 0; l < 16; l++)
@@ -2085,12 +2093,21 @@ static void draw_logo(uint32_t layers, uint32_t ms)   /* ms: since the logo bega
             }
         }
         if (pt == 1 && (layers & LOGO_NAME)) {   /* the band: black, a rainbow's edge above and below, the name in it */
+#if ROCKET_HITIGER   /* FM1010010 (R in binary after FM1): FM1 white, the code in acid, magenta to green */
+            int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, "FM1010010");
+            cv_rect(0, by, 240, 28, RGB(0, 0, 0));
+            cv_rect(0, by, 240, 2, hsv(1280, 255, 255));
+            cv_rect(0, by + 26, 240, 2, hsv(420, 255, 255));
+            x = text_rainbow((240 - tw) / 2, by + 3, &FONT_M, "FM1", 0, 0, 0, 255);
+            text_rainbow(x, by + 3, &FONT_M, "010010", 1280, -150, 255, 255);
+#else
             int32_t by = LOGO_BAND - y0, tw = text_w(&FONT_M, ROCKET_PUMA ? "ROCKET PUMA" : "ROCKET TIGER");   /* blue over yellow */
             cv_rect(0, by, 240, 28, RGB(0, 0, 0));
             cv_rect(0, by, 240, 2, hsv(HUE_BLUE - 20, 255, 255));
             cv_rect(0, by + 26, 240, 2, hsv(220, 255, 255));
             x = text_rainbow((240 - tw) / 2, by + 3, &FONT_M, "ROCKET ", HUE_BLUE - 40, 0, 200, 255);
             text_rainbow(x, by + 3, &FONT_M, ROCKET_PUMA ? "PUMA" : "TIGER", 224, 0, 255, 255);
+#endif
         }
         cv_blit(0, (uint32_t)y0);
     }
@@ -2115,7 +2132,11 @@ void app_ui_init(void)
         skip = LOGO_STEP;
     }
 #endif
+#if ROCKET_HITIGER
+    ui.logo_layers = skip ? LOGO_FACE | LOGO_NAME : LOGO_FACE;   /* (FM1010010: no big letters, the name's band) */
+#else
     ui.logo_layers = skip ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
+#endif
     draw_logo(ui.logo_layers, skip);         /* (the host: no splash, the face first here) */
     ui.logo_at = plat_ms() - skip;
     ui.last_draw = plat_ms();
@@ -2170,7 +2191,11 @@ void app_frame(void)
     if (ui.logo_until) {                     /* the logo, a moment more: its layers one by one */
         if ((int32_t)(now - ui.logo_until) < 0) {
             uint32_t el = now - ui.logo_at,
+#if ROCKET_HITIGER
+                     want = el >= LOGO_STEP ? LOGO_FACE | LOGO_NAME : LOGO_FACE;
+#else
                      want = el >= 2u * LOGO_STEP ? LOGO_ALL : el >= LOGO_STEP ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
+#endif
             if (want != ui.logo_layers || now - ui.last_draw >= 33u) {   /* (its colours turning: ~30 a second) */
                 ui.logo_layers = (uint8_t)want;
                 ui.last_draw = now;
