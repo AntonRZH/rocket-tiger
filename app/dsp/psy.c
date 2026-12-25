@@ -1877,8 +1877,9 @@ static void hs_trig(hs_t *v, float hz, float acc, int slide)
 }
 /* the notes' loop (REC, as the events' keys have it: tapped, from the next bar, up to four bars, REC again to close;
  * held, gone): what the keys play on the synth or the VOICE track, each note where it fell, again each time round */
-#define HT_TAKE_N 160u
-static struct { int16_t pos; uint8_t note, vel, on, inst; } ht_take[HT_TAKE_N];
+#define HT_TAKE_N 128u
+static uint32_t ht_take[HT_TAKE_N];    /* (a note, packed: its tick 10 bits, note 7, velocity 7, on 1, inst 3) */
+#define HTK_POS(e) ((int32_t)((e) & 0x3FFu))
 static uint32_t ht_take_n, ht_take_start = 0xFFFFFFFFu;
 static void ht_note_play(int inst, int note, int vel, int on);
 static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI note, live: played, and taken */
@@ -1890,14 +1891,9 @@ static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI 
             ht_take_n = 0;
             ht_take_start = take.start;
         }
-        if (pos >= 0 && ht_take_n < HT_TAKE_N) {
-            ht_take[ht_take_n].pos = (int16_t)pos;
-            ht_take[ht_take_n].note = (uint8_t)note;
-            ht_take[ht_take_n].vel = (uint8_t)vel;
-            ht_take[ht_take_n].on = (uint8_t)on;
-            ht_take[ht_take_n].inst = (uint8_t)inst;
-            ht_take_n++;
-        }
+        if (pos >= 0 && pos < 1024 && ht_take_n < HT_TAKE_N)
+            ht_take[ht_take_n++] = (uint32_t)pos | (uint32_t)(note & 127) << 10 | (uint32_t)(vel & 127) << 17
+                                   | (uint32_t)(on != 0) << 24 | (uint32_t)(inst & 7) << 25;
     }
     ht_note_play(inst, note, vel, on);
 }
@@ -1913,8 +1909,10 @@ static void ht_take_step(void)         /* (each tick) the notes' loop: cleared w
         return;
     pos = (int32_t)((s.tick - take.start) % take.len);
     for (i = 0; i < ht_take_n; i++)
-        if (ht_take[i].pos == pos)
-            ht_note_play(ht_take[i].inst, ht_take[i].note, ht_take[i].vel, ht_take[i].on);
+        if (HTK_POS(ht_take[i]) == pos) {
+            uint32_t e = ht_take[i];
+            ht_note_play((int)(e >> 25 & 7u), (int)(e >> 10 & 127u), (int)(e >> 17 & 127u), (int)(e >> 24 & 1u));
+        }
 }
 static int ht_auto_prog(void)          /* SOUND, as the auto shouts take it: the five, KIT's mix, MINE */
 {
