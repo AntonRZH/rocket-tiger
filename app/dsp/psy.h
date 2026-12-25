@@ -73,8 +73,33 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
        P_AC_LEVEL, P_AC_CUT, P_AC_RES, P_AC_SPLASH,          /* ACID: the acid voice's level, its filter's cutoff and
                                                               * resonance, its splash (how many notes, accents, octave
                                                               * jumps, the echo) */
+       P_PL_INST, P_PL_PRESET, P_PL_GLIDE, P_PL_LEVEL,       /* PLAY: what the keys play (EVENTS, LEAD, ACID, ZAP, BASS: the
+                                                              * track's key, VOICE: the shouts), the synth's preset, the
+                                                              * glide, the keys' synth's level */
+       P_SY_WAVE, P_SY_DETUNE, P_SY_FOLD, P_SY_DRIVE,        /* OSC (each a pair either side of the middle): WAVE (left a
+                                                              * sub octave in, right FM), DETUNE (the three saws spread),
+                                                              * FOLD (left the wave folded, right hard sync), DRIVE (left
+                                                              * driven, right crushed) */
+       P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY,             /* FILTER: the keys' synth's cutoff, resonance, ENV (left the
+                                                              * filter's envelope, right the pitch's: a zap), the decay */
+       P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH,       /* VOICE: the shout in the clap's place (OFF, AUM, EEE-AAA,
+                                                              * RAAA, TAAA, HA-HA, MIX), how often, its level, its pitch */
+       P_XY_X, P_XY_Y, P_XY_MODE, P_XY_AMT,                  /* XY: the pad (the phone's, or these knobs): X, Y, its mode
+                                                              * (FILTER, QUAD, PITCH, BUILD), how much */
+       P_ST_AGE, P_ST_DEPTH, P_ST_ARC, P_ST_MELODY,          /* STORY: AGE (a part whose knobs rest this many bars sinks
+                                                              * into its echo and fades; a turn brings it back: OFF, 16,
+                                                              * 32, 64), the long story's DEPTH, its ARC (16 .. 128 bars: up to a peak, down),
+                                                              * MELODY (how much the riff takes from the pattern's) */
 #endif
        P_NPARAMS };
+#if ROCKET_HITIGER
+void ps_ht_note(int note, int vel, int on);   /* the keys' (and MIDI's) note to what PLAY plays (MIDI's note number) */
+const int8_t *ps_ht_preset(int k);            /* a preset's OSC and FILTER values, eight (WAVE .. DECAY) */
+void ps_ht_xy_touch(int on);                  /* the phone's finger on the pad (its tail after) */
+void ps_ht_chapter(void);                     /* the story's next chapter (LFO held on ACID, STORY) */
+void ps_ht_age(int group, float a);           /* AGE: a group's resting (0 .. 1): the keys' synth, ACID, LINE, EVENTS, ATMOS */
+int ps_ht_story(void);                        /* the story's chapter (0..3) and its bar in it: chapter * 1000 + bar */
+#endif
 typedef struct {
     const char *name;
     int16_t lo, hi, def;

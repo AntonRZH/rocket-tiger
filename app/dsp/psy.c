@@ -257,6 +257,12 @@ static const ps_param_t PAR[P_NPARAMS] = {
 #if ROCKET_HITIGER
     {"PROG", 0, 4, 1}, {"TURN", 0, 100, 60}, {"OCTAVE", 0, 2, 2}, {"STAB", 0, 100, 70},
     {"LEVEL", 0, 100, 75}, {"CUTOFF", 0, 100, 35}, {"RESO", 0, 100, 85}, {"SPLASH", 0, 100, 70},
+    {"INSTR", 0, 5, 1}, {"PRESET", 0, 7, 0}, {"GLIDE", 0, 100, 20}, {"LEVEL", 0, 100, 70},
+    {"WAVE", 0, 100, 50}, {"DETUNE", 0, 100, 65}, {"FOLD", 0, 100, 50}, {"DRIVE", 0, 100, 40},
+    {"CUTOFF", 0, 100, 70}, {"RESO", 0, 100, 30}, {"ENV", 0, 100, 35}, {"DECAY", 0, 100, 50},
+    {"SHOUT", 0, 6, 6}, {"EVERY", 0, 3, 2}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
+    {"X", 0, 100, 50}, {"Y", 0, 100, 50}, {"MODE", 0, 3, 0}, {"AMOUNT", 0, 100, 0},
+    {"AGE", 0, 3, 2}, {"DEPTH", 0, 100, 60}, {"ARC", 0, 3, 1}, {"MELODY", 0, 100, 60},
 #endif
 };
 static const uint8_t BREAK_BARS[5] = {0, 4, 8, 16, 32};   /* P_BREAK_LEN (0: the world's) */
@@ -566,7 +572,11 @@ static int build_breath(uint32_t beat);
 #include "hands.c"
 
 /* the queue's commands: bits 16.. the kind (0 a key, 1 an effect, 2 a mute, 3 out, 4 a fill) */
-enum { CMD_KEY, CMD_FX, CMD_MUTE, CMD_OUT, CMD_FILL, CMD_TYPE, CMD_REC, CMD_HALF, CMD_GAP };
+enum { CMD_KEY, CMD_FX, CMD_MUTE, CMD_OUT, CMD_FILL, CMD_TYPE, CMD_REC, CMD_HALF, CMD_GAP, CMD_HTNOTE, CMD_HTTOUCH };
+#if ROCKET_HITIGER
+static void ht_note_do(int note, int vel, int on);
+static uint8_t ht_touch;               /* the phone's finger on the XY pad */
+#endif
 static const char *const TYPE_NAME[6][PS_NTYPE] = {   /* PART_*; as many as each has */
     [PART_KICK] = {"SOLID", "HARD", "KNOCK", "ZIP", "CRACK"},
     [PART_BASS] = {"ROUND", "BITTEN", "METAL", "HOLLOW", "SNAP", "NASAL"},
@@ -857,6 +867,14 @@ void ps_fx(int id, int on) { cmd_post((uint32_t)CMD_FX << 16 | (uint32_t)(id & 3
 const char *ps_fx_name(int id) { return FX_NAME[(unsigned)id % FX_N]; }
 void ps_mute(int part) { cmd_post((uint32_t)CMD_MUTE << 16 | (uint32_t)(part & 7)); }
 void ps_out(int part, int on) { cmd_post((uint32_t)CMD_OUT << 16 | (uint32_t)(part & 7) | (uint32_t)(on != 0) << 5); }
+#if ROCKET_HITIGER
+void ps_ht_note(int note, int vel, int on)
+{
+    cmd_post((uint32_t)CMD_HTNOTE << 16 | (uint32_t)clampi(note, 0, 127) | (uint32_t)(on != 0) << 7 |
+             (uint32_t)clampi(vel, 1, 127) << 8);
+}
+void ps_ht_xy_touch(int on) { cmd_post((uint32_t)CMD_HTTOUCH << 16 | (uint32_t)(on != 0) << 5); }
+#endif
 void ps_fill(void) { cmd_post((uint32_t)CMD_FILL << 16); }
 void ps_half(int on) { cmd_post((uint32_t)CMD_HALF << 16 | (uint32_t)(on != 0) << 5); }
 void ps_gap(void) { cmd_post((uint32_t)CMD_GAP << 16); }
@@ -881,6 +899,14 @@ static void cmd_do(uint32_t c)         /* (render, as a block begins) */
     case CMD_FX:
         fx_cmd((int)a, (int)b);
         break;
+#if ROCKET_HITIGER
+    case CMD_HTNOTE:
+        ht_note_do((int)(c & 127u), (int)(c >> 8 & 127u), (int)(c >> 7 & 1u));
+        break;
+    case CMD_HTTOUCH:
+        ht_touch = (uint8_t)b;
+        break;
+#endif
     case CMD_MUTE:
         fx.muted ^= (uint8_t)(1u << a);
         ps_ui.muted = fx.muted;
@@ -1398,6 +1424,10 @@ static void build_step(uint32_t t, uint32_t beat)
 }
 
 /* bar: since PLAY (the parts come in over the first bars); rb: since the last drop (the phrases) */
+#if ROCKET_HITIGER
+static void ht_shout_go(int prog, int semis);
+static int ht_shout_beat(uint32_t rb, uint32_t beat);
+#endif
 static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar, uint32_t rb, int fill)
 {
     uint32_t six = t / 6u;             /* the sixteenth in the beat */
@@ -1452,8 +1482,15 @@ static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar,
         ps_ui.hits[HIT_PERC]++;
     }
     if (six == 0u && (half_build() ? beat == 2u : beat == 1u || beat == 3u) && bar >= 16u && s.out != 3u) {
-        s.c_t = 0.0f;
-        s.c_v = (float)par[P_CLAP] / 50.0f;
+#if ROCKET_HITIGER
+        if (ht_shout_beat(rb, beat))   /* VOICE: a shout in the clap's place */
+            ht_shout_go(par[P_VO_SHOUT], 0);
+        else
+#endif
+        {
+            s.c_t = 0.0f;
+            s.c_v = (float)par[P_CLAP] / 50.0f;
+        }
         ps_ui.hits[HIT_PERC]++;
     }
     if (w->ride && six % 2u == 0u && bar >= 24u && s.out != 4u) {
@@ -1729,10 +1766,144 @@ static void ht_kfill_draw(uint32_t rb) /* a bar begins: the kick's fill at a 16-
         return;
     ht_kmask = M[(uint32_t)(vary_u(rb, 0xD07Eu) * 4.0f) & 3u];
 }
-/* the acid voice (ACID): a saw through a resonant low-pass, its envelope opening it, an accent more, sliding now and
- * then; a riff of two bars of sixteenths, a new one each phrase, in the world's (the song's) scale. SPLASH: more notes,
+/* ---------------------------------------------------------- HITIGER's synth: the riff's voice and the keys' ---
+ * Each voice: three saws, spread in pitch and across the sides (DETUNE); a sub octave (WAVE's left) or a two-operator
+ * FM with feedback (its right); the wave folded (FOLD's left) or hard-synced (its right); a resonant low-pass, twice a
+ * sample, its envelope opening it (an accent more); driven (DRIVE's left) or crushed (its right); a pitch envelope
+ * dropping from up to two octaves above (ENV's right: a zap). The pairs either side of a knob's middle each fade in
+ * quickly and out slowly (40 ms, 1.5 s): a knob swung back leaves its sound to die away. */
+static void ht_shout_go(int prog, int semis);
+typedef struct {
+    float ph[3], sl, sph, fph, fmp, inc, inc_to, env, amp, lp, bp, lps[2], acc, zap, hold[2], hc, glide;
+    uint8_t on, gate;
+} hs_t;
+static hs_t hs_riff, hs_play;
+static float hs_pa[4], hs_pb[4];       /* WAVE, FOLD, DRIVE, ENV: the left's amount, the right's (smoothed) */
+static int ht_play_note = -1, ht_live_root;   /* the keys' note sounding; BASS's key: the track's root moved */
+static uint32_t ht_held[4];            /* the notes held (MIDI numbers, a bit each): the last one sounds */
+/* the long story: the helpers (ACID's riff, LINE 2) walking a long arc over the pattern, four chapters, the riff taking
+ * from the pattern's melody: as it is, an octave up and sparser, upside down, a fifth up; its filter and its density, LINE
+ * 2's level riding slow waves across the arc. LFO held (ACID, STORY): the next chapter */
+static uint32_t ht_story_bar, ht_story_skip;
+static volatile float ht_agev[5];      /* AGE: the groups' resting, from the UI (the keys' synth, ACID, LINE, EVENTS, ATMOS) */
+static float ht_ages[5];               /* (smoothed: out slowly, back quickly) */
+void ps_ht_chapter(void) { ht_story_skip += 2u; }   /* (seen as a quarter arc on, at the next bar: below) */
+void ps_ht_age(int g, float a) { if (g >= 0 && g < 5) ht_agev[g] = a; }
+static uint32_t ht_arc(void) { return 16u << clampi(par[P_ST_ARC], 0, 3); }   /* (16, 32, 64, 128 bars) */
+static uint32_t ht_story_six;          /* (the sixteenths within the bar, for the curve between bars) */
+static float ht_story_p(void)
+{
+    return ((float)(ht_story_bar % ht_arc()) + (float)ht_story_six / 16.0f) / (float)ht_arc();
+}
+static float ht_story_c(void)          /* the story's curve: rising to its peak three quarters in, falling away after */
+{
+    float p = ht_story_p();
+    return p < 0.75f ? p / 0.75f : (1.0f - p) / 0.25f;
+}
+/* the peak's arpeggio: past 85 % of the curve, the keys' synth (the main one, when no hand holds a note) runs up the
+ * chord, 2 to 16 notes a bar as the track's intensity now has it (ENERGY, the drop, the curve itself) */
+static uint8_t ht_arp_on;
+static void hs_trig(hs_t *v, float hz, float acc, int slide);
+static void ht_arp_step(uint32_t beat, uint32_t t)
+{
+    static uint32_t i;
+    float x, c = ht_story_c();
+    uint32_t n, per, q;
+    if (t % 6u)
+        return;
+    q = beat * 4u + t / 6u;
+    ht_story_six = q;
+    if (par[P_ST_DEPTH] <= 0 || c < 0.85f || ht_play_note >= 0 || s.sec == SEC_BREAK) {
+        if (ht_arp_on) {
+            hs_play.gate = 0;
+            ht_arp_on = 0;
+        }
+        return;
+    }
+    x = 0.3f * (m.energy + 1.0f) + (s.sec == SEC_MAIN ? 0.15f : 0.0f) + 0.45f * (c - 0.85f) / 0.15f;
+    n = x < 0.35f ? 2u : x < 0.6f ? 4u : x < 0.85f ? 8u : 16u;
+    per = 16u / n;
+    if (q % per == 0u) {
+        static const int8_t UP[8] = {0, 2, 4, 7, 4, 2, 7, 9};   /* (the scale's degrees: up the chord and over) */
+        int deg = UP[i++ % 8u];
+        hs_play.glide = 1.0f;
+        hs_trig(&hs_play, note_hz(m.root + s.lift + 36 + ln_scale_note(deg) + (deg >= 7 ? 0 : 0)), 0.6f, 0);
+        ht_arp_on = 1;
+    } else if (per >= 2u && q % per == per / 2u)
+        hs_play.gate = 0;              /* (a note half its step: "pi") */
+}
+int ps_ht_story(void)
+{
+    uint32_t a = ht_arc(), b = ht_story_bar % a;
+    return (int)(b * 4u / a) * 1000 + (int)(b % (a / 4u)) + 1;
+}
+static const int8_t HT_PRESET[8][8] = {   /* WAVE DETUNE FOLD DRIVE CUTOFF RESO ENV DECAY */
+    {45, 70, 50, 55, 72, 25, 35, 55},      /* SUPERSAW: wide, bright */
+    {50, 0, 50, 72, 22, 88, 8, 28},        /* ACID 303: one saw, the filter screaming */
+    {92, 8, 50, 45, 92, 15, 88, 18},       /* FM LASER: FM, dropping from on high */
+    {78, 30, 18, 78, 38, 62, 30, 60},      /* GROWL: FM folded, driven */
+    {66, 0, 50, 50, 85, 35, 97, 12},       /* ZAP DOWN */
+    {88, 0, 50, 38, 100, 8, 50, 75},       /* BELL */
+    {44, 12, 34, 30, 18, 96, 6, 24},       /* SQUELCH */
+    {30, 92, 82, 42, 62, 22, 66, 80},      /* HOOVER: spread, synced, bending */
+};
+const int8_t *ps_ht_preset(int k) { return HT_PRESET[(unsigned)k % 8u]; }
+static float hs_hz(int note) { return 440.0f * fm_exp2f(((float)note - 69.0f) / 12.0f); }
+static void hs_trig(hs_t *v, float hz, float acc, int slide)
+{
+    v->inc_to = fm_minf(hz / PS_SR, 0.45f);
+    if (!slide || !v->on) {
+        if (!v->on)
+            v->inc = v->inc_to;
+        v->env = 1.0f;
+        v->acc = acc;
+        v->zap = fm_exp2f(2.0f * hs_pb[3]) - 1.0f;   /* (ENV's right: up to two octaves above, falling) */
+    }
+    v->on = v->gate = 1;
+}
+static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI note, by what PLAY plays */
+{
+    int inst = par[P_PL_INST];
+    if (inst == 4) {                   /* BASS: the key the track's root (its pitch class over E) */
+        if (on)
+            ht_live_root = ((note - 52) % 12 + 12) % 12 > 6 ? ((note - 52) % 12 + 12) % 12 - 12 : ((note - 52) % 12 + 12) % 12;
+        return;
+    }
+    if (inst == 5) {                   /* VOICE: a shout, its pitch the key's */
+        if (on)
+            ht_shout_go(1 + (note % 12) % 5, note - 60);
+        return;
+    }
+    if (inst < 1 || inst > 3)
+        return;
+    if (on)
+        ht_held[note >> 5] |= 1u << (note & 31);
+    else
+        ht_held[note >> 5] &= ~(1u << (note & 31));
+    if (on) {                          /* a new note: it sounds (sliding over one held) */
+        hs_play.glide = 1.0f - fm_expf(-1.0f / ((0.001f + 0.3f * (float)par[P_PL_GLIDE] / 100.0f) * PS_SR));   /* (to 300 ms) */
+        hs_trig(&hs_play, hs_hz(note), (float)vel / 127.0f, ht_play_note >= 0 && par[P_PL_GLIDE] > 0);
+        if (inst == 3 && hs_play.zap < 2.0f)   /* ZAP: from two octaves above, whatever ENV says */
+            hs_play.zap = 3.0f;
+        ht_play_note = note;
+    } else if (note == ht_play_note) { /* the one sounding let go: back to the last still held, or released */
+        int n, back = -1;
+        for (n = 127; n >= 0; n--)
+            if (ht_held[n >> 5] >> (n & 31) & 1u) {
+                back = n;
+                break;
+            }
+        if (back >= 0) {
+            hs_trig(&hs_play, hs_hz(back), hs_play.acc, 1);
+            ht_play_note = back;
+        } else {
+            hs_play.gate = 0;
+            ht_play_note = -1;
+        }
+    }
+}
+/* the riff (ACID): two bars of sixteenths in the world's (the song's) scale, a new one each phrase; SPLASH more notes,
  * accents, octave jumps, more of it into the echo */
-static struct { float ph, inc, inc_to, env, lp, bp, acc, amp; uint8_t on; } ac;
 static void ht_acid_step(uint32_t rb, uint32_t beat, uint32_t t)
 {
     float spl = (float)par[P_AC_SPLASH] / 100.0f, dens = 0.22f + 0.6f * spl;
@@ -1743,60 +1914,39 @@ static void ht_acid_step(uint32_t rb, uint32_t beat, uint32_t t)
     k = q + (rb / 8u) * 64u + (uint32_t)world * 4096u;
     if (s.sec == SEC_BUILD)
         dens += 0.25f;
-    else if (s.sec == SEC_BREAK)       /* (the break: the acid more to the front) */
+    else if (s.sec == SEC_BREAK)
         dens += 0.15f;
-    dens += 0.15f * m.energy;          /* (ENERGY: more of it) */
-    if (vary_u(k, 0xAC1Du) >= dens) {  /* a rest: the note before let go */
-        ac.on = 0;
+    dens += 0.15f * m.energy;
+    dens += 0.35f * (float)par[P_ST_DEPTH] / 100.0f * (ht_story_c() - 0.4f);   /* (the story's curve) */
+    if (vary_u(k, 0xAC1Du) >= dens) {
+        hs_riff.gate = 0;
         return;
     }
     {
         int deg = (int)(vary_u(k, 0xAC2Du) * 8.0f) - 1, oct = vary_u(k, 0xAC3Du) < 0.12f + 0.38f * spl ? 12 : 0;
-        int slide = ac.on && vary_u(k, 0xAC4Du) < 0.25f;
-        ac.inc_to = note_hz(m.root + s.lift + 24 + ln_scale_note(deg) + oct) / PS_SR;
-        if (!slide) {
-            ac.inc = ac.inc_to;
-            ac.env = 1.0f;
-            ac.acc = vary_u(k, 0xAC5Du) < 0.18f + 0.42f * spl ? 1.0f : 0.0f;
+        int slide = hs_riff.on && hs_riff.gate && vary_u(k, 0xAC4Du) < 0.25f, n = ln_scale_note(deg);
+#if ROCKET_PUMA
+        {   /* the story: the pattern's melody, by its chapter */
+            const puma_song_t *ps = puma_song_for(world);
+            uint32_t len = ps ? (uint32_t)(ps->len_lo | ps->len_hi << 8) : 0u, ch = (uint32_t)(ht_story_p() * 4.0f);
+            if (len && vary_u(k, 0xAC6Du) * 100.0f < (float)par[P_ST_MELODY]) {
+                uint32_t pos = (q + ch * 16u + (rb / 2u) * 32u) % len;
+                int v = ps->n[pos];
+                if (v == PUMA_REST || (ch == 1u && (q & 1u))) {   /* (a rest; the second chapter sparser) */
+                    hs_riff.gate = 0;
+                    return;
+                }
+                if (v == PUMA_TIE)     /* (held: the note before goes on) */
+                    return;
+                n = ch == 0u ? v : ch == 1u ? v + 12 : ch == 2u ? -v : v + 7;
+                oct = 0;
+            }
         }
-        ac.on = 1;
+#endif
+        hs_riff.glide = 0.0025f;
+        hs_trig(&hs_riff, note_hz(m.root + s.lift + 24 + n + oct),
+                vary_u(k, 0xAC5Du) < 0.18f + 0.42f * spl ? 1.0f : 0.0f, slide);
     }
-}
-static float ht_acid(void)             /* a sample of it */
-{
-    float x, fc, f, qd, y, cut = (float)par[P_AC_CUT] / 100.0f, res = (float)par[P_AC_RES] / 100.0f;
-    int i;
-    if (!ac.on && ac.amp < 0.0005f) {
-        ac.lp = ac.bp = 0.0f;
-        return 0.0f;
-    }
-    ac.amp += ((ac.on ? 1.0f : 0.0f) - ac.amp) * (ac.on ? 0.02f : 0.002f);
-    ac.inc += (ac.inc_to - ac.inc) * 0.0025f;   /* (a slide: ~10 ms) */
-    if ((ac.ph += ac.inc) >= 1.0f)
-        ac.ph -= 1.0f;
-    x = 2.0f * ac.ph - 1.0f;           /* the saw, its edge smoothed (polyBLEP) */
-    if (ac.ph < ac.inc) {
-        float u = ac.ph / ac.inc;
-        x -= u + u - u * u - 1.0f;
-    } else if (ac.ph > 1.0f - ac.inc) {
-        float u = (ac.ph - 1.0f) / ac.inc;
-        x -= u * u + u + u + 1.0f;
-    }
-    ac.env *= 1.0f - (7.0f + 6.0f * ac.acc) / PS_SR;   /* (~140 ms; an accent's quicker, higher) */
-    if (s.sec == SEC_BUILD && s.sec_len)   /* a build: the filter opening as it rises */
-        cut += 0.45f * ((float)s.sec_bar + 0.25f * (float)(s.tick / TPB % 4u)) / (float)s.sec_len;
-    fc = 110.0f * fm_exp2f(cut * 5.2f + ac.env * (2.2f + 2.0f * ac.acc));
-    fc = fm_minf(fc, 0.11f * PS_SR);
-    f = 3.14159265f * fc / PS_SR;      /* (twice over a sample: a Chamberlin's, steady up there) */
-    qd = 2.0f - 1.94f * res;           /* (high: near singing on its own, the squelch) */
-    for (i = 0; i < 2; i++) {
-        float hp = x - ac.lp - qd * ac.bp;
-        ac.bp += f * hp;
-        ac.lp += f * ac.bp;
-    }
-    y = ac.lp * (1.4f + 1.2f * res + 0.8f * ac.acc);   /* driven: the more resonance, the harder */
-    y = y / (1.0f + fm_fabsf(y));      /* (squelched) */
-    return y * ac.amp;
 }
 #endif
 
@@ -1820,7 +1970,7 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
                                                        : 0u;   /* (no build, no length: nothing divided by it) */
         s.lift = (int8_t)(s.sec == SEC_BUILD && s.bk == PS_BUILD_STAIRS ? 3u * q : 0u);
 #if ROCKET_HITIGER
-        s.lift = (int8_t)(s.lift + ht_prog(bar - s.origin));   /* (PROG) */
+        s.lift = (int8_t)(s.lift + ht_prog(bar - s.origin) + ht_live_root);   /* (PROG; BASS's key) */
 #endif
         fx.auto_gate = (uint8_t)(s.sec == SEC_BUILD && s.bk == PS_BUILD_GATE && !build_breath(beat) &&
                                  !(build_end(beat) && (s.be == PS_END_TAPE || s.be == PS_END_REVERSE)) ? SL[q] : 0u);
@@ -1847,8 +1997,14 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
     if (s.sec == SEC_BREAK && !fill_now(rb, beat) && !s.fill_beat)   /* the break: the kick out, the bass stays */
         bass_rests = 0;
     if (t == 0u && beat == 0u) {
+        uint32_t qa = ht_arc() / 4u;
         ht_kfill_draw(rb);
         ht_oct_now = ht_oct(rb);
+        if (ht_story_skip) {           /* (LFO held: the next chapter from this bar) */
+            ht_story_bar += qa - ht_story_bar % qa;
+            ht_story_skip = 0;
+        } else
+            ht_story_bar++;
     }
 #endif
     kf = beat == 3u ? kick_fill(rb) : KF_NONE;   /* a twist on the last beat: DOUBLE, ROLL */
@@ -1859,6 +2015,7 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
     ln_step(w, t, bar, rb, (uint32_t)((s.tick - s.origin * TPBAR) / 6u));
 #if ROCKET_HITIGER
     ht_acid_step(rb, beat, t);
+    ht_arp_step(beat, t);
 #endif
     if (t == 0u && beat == 0u && rb % 8u == 0u && groove) {   /* a phrase: the bass's shape, now and then another */
         uint32_t r = rnd() % 100u;
@@ -2186,6 +2343,320 @@ static float soft(float x)             /* as it is below 0.7, then rounding off 
 }
 
 static float noise(void) { return (float)(int32_t)rnd() * (1.0f / 2147483648.0f); }
+#if ROCKET_HITIGER
+/* ------------------------------------------------------------- HITIGER: the synth's sound, the shouts, the XY --- */
+static float hs_saw(float ph, float inc)   /* a saw, its edge smoothed (polyBLEP) */
+{
+    float x = 2.0f * ph - 1.0f;
+    if (ph < inc) {
+        float u = ph / inc;
+        x -= u + u - u * u - 1.0f;
+    } else if (ph > 1.0f - inc) {
+        float u = (ph - 1.0f) / inc;
+        x -= u * u + u + u + 1.0f;
+    }
+    return x;
+}
+static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: quickly in, slowly out */
+{
+    static uint32_t n;
+    static const uint8_t P[4] = {P_SY_WAVE, P_SY_FOLD, P_SY_DRIVE, P_SY_ENV};
+    float up = 1.0f - fm_expf(-32.0f / (0.04f * PS_SR)), dn = 1.0f - fm_expf(-32.0f / (1.5f * PS_SR));
+    int k;
+    if (n++ % 32u)
+        return;
+    for (k = 0; k < 4; k++) {
+        int v = par[P[k]];
+        float ta = v < 50 ? (float)(50 - v) / 50.0f : 0.0f, tb = v > 50 ? (float)(v - 50) / 50.0f : 0.0f;
+        hs_pa[k] += (ta - hs_pa[k]) * (ta > hs_pa[k] ? up : dn);
+        hs_pb[k] += (tb - hs_pb[k]) * (tb > hs_pb[k] ? up : dn);
+    }
+}
+/* a voice's sample, into l and r: cut, res 0..1; sus its sustain (0: none); bend its pitch (a factor) */
+static void hs_render(hs_t *v, float cut, float res, float sus, float bend, float *l, float *r)
+{
+    float inc, x, side, d, fc, f, qd, y, envamt, decay = (float)par[P_SY_DECAY] / 100.0f;
+    int i;
+    if (!v->on && v->amp < 0.0003f) {
+        v->lp = v->bp = v->lps[0] = v->lps[1] = 0.0f;
+        return;
+    }
+    /* the envelopes: the amp up in 2 ms, down to the sustain over the decay, released in 60 ms */
+    {
+        float target = v->gate ? (v->env > 0.0f ? sus + (1.0f - sus) * v->env : sus) : 0.0f;
+        v->amp += (target - v->amp) * (v->gate && target > v->amp ? 0.01f : v->gate ? 0.002f : 0.0004f * 4.0f);
+        if (!v->gate && v->amp < 0.0003f)
+            v->on = 0;
+    }
+    v->env *= 1.0f - 1.0f / ((0.03f + 1.2f * decay * decay) * PS_SR) * (1.0f + v->acc);
+    v->zap *= 1.0f - 1.0f / ((0.015f + 0.12f * decay) * PS_SR);
+    v->inc += (v->inc_to - v->inc) * v->glide;
+    inc = fm_minf(v->inc * (1.0f + v->zap) * bend, 0.45f);
+    d = 0.0006f + 0.013f * (float)par[P_SY_DETUNE] / 100.0f;
+    /* the three saws (the middle one synced when FOLD's right is up) */
+    if ((v->ph[0] += inc) >= 1.0f) {
+        v->ph[0] -= 1.0f;
+        v->sl = 0.0f;                  /* (the master's turn: the slave from the top) */
+    }
+    if (hs_pb[1] > 0.01f) {
+        float si = inc * (1.0f + 3.0f * hs_pb[1]);
+        if ((v->sl += si) >= 1.0f)
+            v->sl -= 1.0f;
+        x = hs_saw(v->sl, si);
+    } else
+        x = hs_saw(v->ph[0], inc);
+    side = 0.0f;
+    if (par[P_SY_DETUNE] > 0) {
+        float i1 = inc * (1.0f + d), i2 = inc * (1.0f - d), a, b;
+        if ((v->ph[1] += i1) >= 1.0f)
+            v->ph[1] -= 1.0f;
+        if ((v->ph[2] += i2) >= 1.0f)
+            v->ph[2] -= 1.0f;
+        a = hs_saw(v->ph[1], i1);
+        b = hs_saw(v->ph[2], i2);
+        x = 0.6f * x + 0.4f * (a + b);
+        side = 0.5f * (a - b);
+    }
+    if (hs_pa[0] > 0.01f) {            /* WAVE left: the sub octave in */
+        if ((v->sph += 0.5f * inc) >= 1.0f)
+            v->sph -= 1.0f;
+        x += 0.9f * hs_pa[0] * fm_sin_turns(v->sph);
+    }
+    if (hs_pb[0] > 0.01f) {            /* WAVE right: the FM pair (2:1, feedback), crossfading over the saws */
+        float mo, c;
+        if ((v->fph += 2.0f * inc) >= 1.0f)
+            v->fph -= 1.0f;
+        mo = fm_sin_turns(v->fph + 0.25f * v->fmp * hs_pb[0]);
+        v->fmp = mo;
+        c = fm_sin_turns(v->ph[0] + 0.8f * hs_pb[0] * (1.0f + v->env) * mo);
+        x = x * (1.0f - 0.85f * hs_pb[0]) + 1.1f * hs_pb[0] * c;
+        side *= 1.0f - 0.85f * hs_pb[0];
+    }
+    if (hs_pa[1] > 0.01f)              /* FOLD left: the wave folded back over itself */
+        x = fm_sin_turns(x * (0.25f + 1.5f * hs_pa[1]));
+    /* the filter: its cutoff 60 Hz .. 13 kHz, the envelope opening it (ENV's left more; an accent more) */
+    envamt = 1.2f + 4.0f * hs_pa[3] + 1.5f * v->acc;
+    fc = 60.0f * fm_exp2f(fm_minf(cut * 7.8f + v->env * envamt, 7.9f));
+    fc = fm_minf(fc, 0.11f * PS_SR);
+    f = 3.14159265f * fc / PS_SR;
+    qd = 2.0f - 1.95f * res;
+    for (i = 0; i < 2; i++) {
+        float hp = x - v->lp - qd * v->bp;
+        v->bp += f * hp;
+        v->lp += f * v->bp;
+    }
+    y = v->lp * (1.0f + 0.5f * res);
+    v->lps[0] += (side - v->lps[0]) * fm_minf(2.0f * f, 0.9f);   /* (the spread: a gentler filter of its own) */
+    side = v->lps[0];
+    /* DRIVE: left driven, right crushed (fewer bits, held samples) */
+    {
+        float g = 1.0f + 8.0f * hs_pa[2];
+        y = y * g / (1.0f + fm_fabsf(y * g));
+        side = side * g / (1.0f + fm_fabsf(side * g));
+        if (hs_pb[2] > 0.02f) {
+            float steps = 2.0f + 60.0f * (1.0f - hs_pb[2]), hold = 1.0f + 10.0f * hs_pb[2];
+            if ((v->hc += 1.0f) >= hold) {
+                v->hc -= hold;
+                v->hold[0] = (float)(int32_t)(y * steps) / steps;
+                v->hold[1] = (float)(int32_t)(side * steps) / steps;
+            }
+            y = v->hold[0];
+            side = v->hold[1];
+        }
+    }
+    *l += (y + side) * v->amp;
+    *r += (y - side) * v->amp;
+}
+
+/* the shouts: a voice's source (a buzz at its pitch, breath) through three formants gliding from vowel to vowel. AUM
+ * (A-U-M), EEE-AAA (a samurai's, deep and growling), RAAA (a Slavic one, the R rolled), TAAA (a bold "ta!", as if the
+ * sea were knee-deep), HA-HA (a laugh) */
+static const float HT_VOW[6][3] = {{730, 1090, 2440}, {530, 1840, 2480}, {270, 2290, 3010}, {570, 840, 2410},
+                                   {300, 870, 2240}, {250, 1000, 2200}};   /* A E I O U M */
+enum { VA, VE, VI, VO, VU, VM };
+typedef struct { uint8_t vow; float end, noise, am; } sh_seg_t;
+typedef struct { float dur, f0a, f0b, growl; uint8_t n; sh_seg_t seg[5]; } sh_prog_t;
+static const sh_prog_t HT_SHOUTS[6] = {
+    {0},
+    {0.80f, 112.0f, 100.0f, 0.0f, 3, {{VA, 0.40f, 0.02f, 0}, {VU, 0.65f, 0.0f, 0}, {VM, 1.0f, 0.0f, 0}}},      /* AUM */
+    {0.85f, 88.0f, 80.0f, 0.45f, 2, {{VE, 0.42f, 0.05f, 0}, {VA, 1.0f, 0.05f, 0}}},                           /* EEE-AAA */
+    {0.70f, 140.0f, 178.0f, 0.1f, 2, {{VA, 0.24f, 0.10f, 26.0f}, {VA, 1.0f, 0.04f, 0}}},                     /* RAAA */
+    {0.62f, 175.0f, 160.0f, 0.15f, 3, {{VI, 0.06f, 1.0f, 0}, {VA, 0.30f, 0.03f, 0}, {VA, 1.0f, 0.03f, 0}}},  /* TAAA */
+    {0.56f, 235.0f, 185.0f, 0.0f, 4, {{VA, 0.25f, 0.30f, 9.0f}, {VA, 0.5f, 0.3f, 9.0f}, {VA, 0.75f, 0.3f, 9.0f},
+                                      {VA, 1.0f, 0.3f, 9.0f}}},                                              /* HA-HA */
+};
+static struct { float t, dur, ph, semis, f[3], bp[3][2], amp, sub; uint8_t prog, on; } sh;
+static void ht_shout_go(int prog, int semis)
+{
+    static uint8_t mix;
+    if (prog == 6)
+        prog = 1 + (int)(mix++ % 5u);
+    if (prog < 1 || prog > 5)
+        return;
+    sh.prog = (uint8_t)prog;
+    sh.t = 0.0f;
+    sh.dur = HT_SHOUTS[prog].dur;
+    sh.semis = (float)semis;
+    sh.on = 1;
+}
+static float ht_shout(void)            /* a sample of it (mono) */
+{
+    const sh_prog_t *p;
+    const sh_seg_t *g;
+    float u, f0, src, out = 0.0f, env, am = 1.0f, k, to[3];
+    int i, j;
+    if (!sh.on)
+        return 0.0f;
+    p = &HT_SHOUTS[sh.prog];
+    u = sh.t / sh.dur;
+    if (u >= 1.0f) {
+        sh.on = 0;
+        return 0.0f;
+    }
+    for (i = 0; i < p->n - 1 && u > p->seg[i].end; i++)
+        ;
+    g = &p->seg[i];
+    f0 = (p->f0a + (p->f0b - p->f0a) * u) * fm_exp2f((sh.semis + (float)(par[P_VO_PITCH] - 12)) / 12.0f);
+    if (sh.prog == 4 && u > 0.3f)      /* (TAAA: up, then falling away) */
+        f0 *= 1.0f + 0.25f * (u - 0.3f) * (1.0f - u) * 4.0f;
+    f0 *= 1.0f + 0.012f * fm_sin_turns(sh.t * 5.5f);   /* (a little vibrato) */
+    if ((sh.ph += f0 / PS_SR) >= 1.0f)
+        sh.ph -= 1.0f;
+    src = 2.0f * sh.ph - 1.0f;         /* the buzz (a plain saw: the formants make it a voice) */
+    if (p->growl > 0.0f)               /* (a growl: the octave below in, roughened) */
+        src += p->growl * (sh.ph < 0.5f ? 0.7f : -0.7f) * fm_sin_turns(sh.t * 41.0f);
+    src = src * (1.0f - g->noise) + noise() * g->noise * 1.6f;
+    if (g->am > 0.0f)                  /* (a rolled R, a laugh's breaths) */
+        am = 0.5f + 0.5f * fm_sin_turns(sh.t * g->am + 0.25f);
+    /* the formants: to the segment's vowel, gliding (a few ms) */
+    for (j = 0; j < 3; j++) {
+        to[j] = HT_VOW[g->vow][j];
+        if (sh.f[j] < 1.0f)
+            sh.f[j] = to[j];
+        sh.f[j] += (to[j] - sh.f[j]) * 0.004f;
+    }
+    for (j = 0; j < 3; j++) {          /* three band-passes (their bandwidths 80, 110, 150 Hz) */
+        static const float BW[3] = {80.0f, 110.0f, 150.0f}, GA[3] = {1.0f, 0.55f, 0.3f};
+        float ff = 2.0f * fm_sin_turns(0.5f * sh.f[j] / PS_SR), q = BW[j] / sh.f[j];
+        float hp = src - sh.bp[j][1] - q * sh.bp[j][0];
+        sh.bp[j][0] += ff * hp;
+        sh.bp[j][1] += ff * sh.bp[j][0];
+        out += sh.bp[j][0] * GA[j] * (g->vow == VM && j > 0 ? 0.15f : 1.0f);
+    }
+    env = u < 0.03f ? u / 0.03f : u > 0.8f ? (1.0f - u) / 0.2f : 1.0f;
+    k = env * am * 0.9f;
+    sh.t += 1.0f / PS_SR;
+    out *= k;
+    return out / (1.0f + fm_fabsf(out));   /* (a shout: driven a little) */
+}
+static int ht_shout_beat(uint32_t rb, uint32_t beat)   /* (perc_step) the clap's beat a shout's? */
+{
+    int every = clampi(par[P_VO_EVERY], 0, 3);
+    if (par[P_VO_SHOUT] <= 0 || par[P_VO_LEVEL] <= 0 || (beat != 1u && beat != 3u))
+        return 0;
+    if (every == 0)
+        return 1;
+    if (beat != 3u)
+        return 0;
+    return (rb + 1u) % (1u << (every - 1)) == 0u;   /* (1, 2 or 4 bars: on the last's fourth beat) */
+}
+
+/* the XY: FILTER (X left a low-pass closing, right a high-pass rising; Y up the echo thrown, down the filter's peak),
+ * QUAD (four corners at once: a repeat, space, the crusher, the flanger), PITCH (X the keys' synth bent an octave
+ * either way, Y the synths' filters), BUILD (X a riser's noise and the low cut, Y the master gated: 1/8, 1/16, 1/32).
+ * It comes in quickly and leaves slowly (40 ms, 1.2 s): let go, its tail rings */
+static struct { float x, y, amt, lp[2], bp[2], fl[2][256], fph, ns, nbp, nlp, ch[2], cc; uint32_t fw; } xy;
+static float ht_xy_send = 1.0f, ht_xy_bend = 1.0f, ht_xy_cut;
+static void ht_xy(float *l, float *r)
+{
+    int mode = clampi(par[P_XY_MODE], 0, 3);
+    float want = (float)par[P_XY_AMT] / 100.0f, X, Y;
+    if (ht_touch)
+        want = 1.0f;
+    xy.amt += (want - xy.amt) * (want > xy.amt ? 0.0005f : 0.000017f);
+    xy.x += ((float)par[P_XY_X] / 100.0f - xy.x) * 0.002f;
+    xy.y += ((float)par[P_XY_Y] / 100.0f - xy.y) * 0.002f;
+    ht_xy_send = 1.0f;
+    ht_xy_bend = 1.0f;
+    ht_xy_cut = 0.0f;
+    if (xy.amt < 0.001f)
+        return;
+    X = xy.x;
+    Y = xy.y;
+    if (mode == 0 || mode == 3) {      /* a state-variable filter on the whole: low-pass or high-pass */
+        float lo = mode == 0 && X < 0.5f ? (0.5f - X) * 2.0f : 0.0f;
+        float hi = mode == 0 ? (X > 0.5f ? (X - 0.5f) * 2.0f : 0.0f) : X;
+        float res = mode == 0 && Y < 0.5f ? (0.5f - Y) * 2.0f : 0.2f;
+        float fc = lo > 0.0f ? 16000.0f * fm_exp2f(-7.0f * lo * xy.amt) : 30.0f * fm_exp2f(7.0f * hi * xy.amt);
+        float f = 2.0f * fm_sin_turns(0.5f * fm_minf(fc, 0.2f * PS_SR) / PS_SR), q = 1.4f - 1.25f * res;
+        float *ch[2] = {l, r};
+        int c;
+        for (c = 0; c < 2; c++) {
+            float hp = *ch[c] - xy.lp[c] - q * xy.bp[c];
+            xy.bp[c] += f * hp;
+            xy.lp[c] += f * xy.bp[c];
+            if (lo > 0.0f)
+                *ch[c] = xy.lp[c];
+            else if (hi > 0.0f)
+                *ch[c] = *ch[c] + (hp - *ch[c]) * fm_minf(1.0f, 4.0f * hi * xy.amt);
+        }
+        if (mode == 0 && Y > 0.5f)
+            ht_xy_send = 1.0f + 6.0f * (Y - 0.5f) * 2.0f * xy.amt;
+        if (mode == 3) {               /* BUILD: the riser's noise, rising with X; the gate with Y */
+            float n = noise(), ff = 2.0f * fm_sin_turns(0.5f * (300.0f + 7000.0f * X * X) / PS_SR), hp2v;
+            hp2v = n - xy.nlp - 0.6f * xy.nbp;
+            xy.nbp += ff * hp2v;
+            xy.nlp += ff * xy.nbp;
+            *l += xy.nbp * 0.35f * X * xy.amt;
+            *r += xy.nbp * 0.35f * X * xy.amt;
+            if (Y > 0.15f) {
+                uint32_t div = Y < 0.45f ? 12u : Y < 0.75f ? 6u : 3u, ph = s.tick % div;
+                float g = ph < (div + 1u) / 2u ? 1.0f : 0.0f;
+                xy.cc += (g - xy.cc) * 0.02f;
+                *l *= 1.0f - xy.amt * (1.0f - xy.cc);
+                *r *= 1.0f - xy.amt * (1.0f - xy.cc);
+            }
+        }
+        return;
+    }
+    if (mode == 2) {                   /* PITCH */
+        ht_xy_bend = fm_exp2f((X - 0.5f) * 2.0f * xy.amt);
+        ht_xy_cut = (Y - 0.5f) * 0.8f * xy.amt;
+        return;
+    }
+    {                                  /* QUAD: the corners' weights */
+        float tr = X * Y, bl = (1.0f - X) * (1.0f - Y), br = X * (1.0f - Y), a = xy.amt;
+        ht_xy_send = 1.0f + 6.0f * tr * a;   /* (top right: space; top left: the repeat, the app's) */
+        if (bl > 0.05f) {              /* bottom left: the crusher */
+            float steps = 4.0f + 120.0f * (1.0f - bl * a), hold = 1.0f + 14.0f * bl * a;
+            if ((xy.cc += 1.0f) >= hold) {
+                xy.cc -= hold;
+                xy.ch[0] = (float)(int32_t)(*l * steps) / steps;
+                xy.ch[1] = (float)(int32_t)(*r * steps) / steps;
+            }
+            *l = xy.ch[0];
+            *r = xy.ch[1];
+        }
+        if (br > 0.05f) {              /* bottom right: the flanger (1-6 ms, swept, fed back) */
+            float dl = (0.001f + 0.0025f * (1.0f + fm_sin_turns(xy.fph))) * PS_SR, w = br * a;
+            uint32_t di = (uint32_t)dl;
+            float fr = dl - (float)di;
+            int c;
+            float *ch[2] = {l, r};
+            if ((xy.fph += 0.25f / PS_SR) >= 1.0f)
+                xy.fph -= 1.0f;
+            for (c = 0; c < 2; c++) {
+                float d0 = xy.fl[c][(xy.fw - di) & 255u], d1 = xy.fl[c][(xy.fw - di - 1u) & 255u];
+                float dv = d0 + (d1 - d0) * fr;
+                xy.fl[c][xy.fw & 255u] = *ch[c] + 0.6f * dv;
+                *ch[c] += w * dv;
+            }
+            xy.fw++;
+        }
+    }
+}
+#endif
+
 
 /* the percussion, a sample: l and r added to */
 static void perc(const world_t *w, float dt, float *l, float *r)
@@ -2971,18 +3442,49 @@ void ps_render(float *outl, float *outr, uint32_t n)
                     ln_par_t bp;
                     bp.wet = cf.lb_wet, bp.k = cf.lb_k, bp.g = cf.lb_g;
                     bp.dep = cf.lb_dep, bp.inc = cf.lb_inc, bp.am = cf.lb_am;
-                    send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f, dt, &ll, &lr) * lg *
+    #if ROCKET_HITIGER   /* (LINE 2's level riding the story's slow wave) */
+                send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f * fm_clampf(1.0f + 0.9f * (float)par[P_ST_DEPTH] / 100.0f *
+                                  (ht_story_c() - 0.5f), 0.2f, 1.6f), dt, &ll, &lr) * lg *
+#else
+                send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f, dt, &ll, &lr) * lg *
+#endif
                             (s.sec == SEC_MAIN ? 0.5f : 1.2f) * line_send;
                 }
                 ll *= lg;
                 lr *= lg;
             }
 #if ROCKET_HITIGER
-            {   /* ACID: on the line's track, its splash into the echo */
-                float a = ht_acid() * (float)par[P_AC_LEVEL] / 100.0f * 0.6f * pg[PART_LINE];
-                ll += a;
-                lr += a;
-                send += a * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f);
+            {   /* ACID's riff and the keys' synth on the line's track, the shouts on the percussion's */
+                float al = 0.0f, ar = 0.0f, pl = 0.0f, pr = 0.0f, sv, lv, ag;
+                int inst = par[P_PL_INST], gi;
+                for (gi = 0; gi < 3; gi++) {   /* AGE: out over seconds, back in a third of one */
+                    float tv = par[P_ST_AGE] ? ht_agev[gi] : 0.0f;
+                    ht_ages[gi] += (tv - ht_ages[gi]) * (tv > ht_ages[gi] ? 0.00002f : 0.0002f);
+                }
+                ag = 1.0f - 0.85f * ht_ages[2];   /* (the line, and LINE 2, resting: into the echo, fading) */
+                send += 0.6f * (ll + lr) * ht_ages[2];
+                ll *= ag;
+                lr *= ag;
+                hs_ctrl();
+                hs_render(&hs_riff, fm_clampf((float)par[P_AC_CUT] / 100.0f + ht_xy_cut + 0.4f * (float)par[P_ST_DEPTH] / 100.0f *
+                                              (ht_story_c() - 0.3f), 0.0f, 1.0f),
+                          (float)par[P_AC_RES] / 100.0f, 0.55f, 1.0f, &al, &ar);
+                lv = (float)par[P_AC_LEVEL] / 100.0f * 0.6f * pg[PART_LINE];
+                send += 0.5f * (al + ar) * lv * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f + 1.5f * ht_ages[1]);
+                lv *= 1.0f - 0.85f * ht_ages[1];
+                ll += al * lv;
+                lr += ar * lv;
+                hs_render(&hs_play, fm_clampf((float)par[P_SY_CUT] / 100.0f + ht_xy_cut, 0.0f, 1.0f),
+                          (float)par[P_SY_RES] / 100.0f, inst == 3 ? 0.0f : inst == 2 ? 0.45f : 0.85f, ht_xy_bend, &pl, &pr);
+                lv = (float)par[P_PL_LEVEL] / 100.0f * 0.6f;
+                send += 0.25f * (pl + pr) * lv * (1.0f + 4.0f * ht_ages[0]);
+                lv *= 1.0f - 0.85f * ht_ages[0];
+                ll += pl * lv;
+                lr += pr * lv;
+                sv = ht_shout() * (float)par[P_VO_LEVEL] / 100.0f * 0.9f * pg[PART_PERC];
+                ll += sv;
+                lr += sv;
+                send += 0.35f * sv;
             }
 #endif
             {   /* the meters: each part's peak as heard (the percussion's before the riser joins it) */
@@ -3029,7 +3531,11 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 xr = ((float)echo_buf[1][a0] + ((float)echo_buf[1][a1] - (float)echo_buf[1][a0]) * ef) * (1.0f / 32768.0f);
             }
             if (fb < 1.0f)
+#if ROCKET_HITIGER
+                send = hp2(&echo_hp, (send + fx_send) * ht_xy_send, HP150);   /* (the XY's throws) */
+#else
                 send = hp2(&echo_hp, send + fx_send, HP150);   /* nothing under 150 Hz into the echo */
+#endif
             else
                 send = 0.0f;
             {   /* PING-PONG: into the left the right's and the send, into the right the left's; STRAIGHT: each its own,
@@ -3107,6 +3613,7 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 orr = outr[i] * MASTER_TRIM * s.gap_g;
 #if ROCKET_HITIGER
                 ht_master(&ol, &orr);
+                ht_xy(&ol, &orr);
 #endif
                 pk = fm_maxf(fm_fabsf(ol), fm_fabsf(orr));
                 if (pk * s.lim > 0.89f)
