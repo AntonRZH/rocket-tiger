@@ -31,10 +31,10 @@ jobs:
         python3 tools/make_puma.py
         python3 base/tools/build.py puma --release "$version"
         cp "puma/build/rocket_puma-$version.fwsc" build/release-assets/
-        # ROCKET HITIGER: hi-tech at 200 BPM, the same engine with its own (tools/make_puma.py hitiger)
+        # FM1010010 (ROCKET HITIGER): hi-tech at 200 BPM, the same engine with its own (tools/make_puma.py hitiger)
         python3 tools/make_puma.py hitiger
         python3 base/tools/build.py hitiger --release "$version"
-        cp "hitiger/build/rocket_hitiger-$version.fwsc" build/release-assets/
+        cp "hitiger/build/fm1010010-$version.fwsc" build/release-assets/
       packages: build/release-assets/*
 
   release:
