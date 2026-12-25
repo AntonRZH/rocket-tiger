@@ -1775,9 +1775,9 @@ static void ht_kfill_draw(uint32_t rb) /* a bar begins: the kick's fill at a 16-
 static void ht_shout_go(int prog, int semis);
 typedef struct {
     float ph[3], sl, sph, fph, fmp, inc, inc_to, env, amp, lp, bp, lps[2], acc, zap, hold[2], hc, glide;
-    uint8_t on, gate;
+    uint8_t on, gate, lite;            /* (lite: one saw, the filter once a sample: the riff's, the CPU's sake) */
 } hs_t;
-static hs_t hs_riff, hs_play;
+static hs_t hs_riff = {.lite = 1}, hs_play;
 static float hs_pa[4], hs_pb[4];       /* WAVE, FOLD, DRIVE, ENV: the left's amount, the right's (smoothed) */
 static int ht_play_note = -1, ht_live_root;   /* the keys' note sounding; BASS's key: the track's root moved */
 static uint32_t ht_held[4];            /* the notes held (MIDI numbers, a bit each): the last one sounds */
@@ -1803,16 +1803,19 @@ static float ht_story_c(void)          /* the story's curve: rising to its peak 
 /* the peak's arpeggio: past 85 % of the curve, the keys' synth (the main one, when no hand holds a note) runs up the
  * chord, 2 to 16 notes a bar as the track's intensity now has it (ENERGY, the drop, the curve itself) */
 static uint8_t ht_arp_on;
+static float ht_story_cv;              /* (the curve, as of this sixteenth) */
 static void hs_trig(hs_t *v, float hz, float acc, int slide);
 static void ht_arp_step(uint32_t beat, uint32_t t)
 {
     static uint32_t i;
-    float x, c = ht_story_c();
+    float x, c;
     uint32_t n, per, q;
     if (t % 6u)
         return;
     q = beat * 4u + t / 6u;
     ht_story_six = q;
+    ht_story_cv = ht_story_c();        /* (the mix reads it every sample: worked out once a sixteenth) */
+    c = ht_story_cv;
     if (par[P_ST_DEPTH] <= 0 || c < 0.85f || ht_play_note >= 0 || s.sec == SEC_BREAK) {
         if (ht_arp_on) {
             hs_play.gate = 0;
@@ -2366,6 +2369,10 @@ static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: 
     int k;
     if (n++ % 32u)
         return;
+    for (k = 0; k < 3; k++) {          /* AGE: out over seconds, back in a third of one */
+        float tv = par[P_ST_AGE] ? ht_agev[k] : 0.0f;
+        ht_ages[k] += (tv - ht_ages[k]) * (tv > ht_ages[k] ? 0.00064f : 0.0064f);
+    }
     for (k = 0; k < 4; k++) {
         int v = par[P[k]];
         float ta = v < 50 ? (float)(50 - v) / 50.0f : 0.0f, tb = v > 50 ? (float)(v - 50) / 50.0f : 0.0f;
@@ -2398,6 +2405,21 @@ static void hs_render(hs_t *v, float cut, float res, float sus, float bend, floa
     if ((v->ph[0] += inc) >= 1.0f) {
         v->ph[0] -= 1.0f;
         v->sl = 0.0f;                  /* (the master's turn: the slave from the top) */
+    }
+    if (v->lite) {                     /* the riff: a 303's plain saw, its filter, its drive */
+        float hp;
+        x = hs_saw(v->ph[0], inc);
+        fc = fm_minf(60.0f * fm_exp2f(fm_minf(cut * 7.8f + v->env * (2.2f + 2.0f * v->acc), 7.9f)), 0.09f * PS_SR);
+        f = 2.0f * 3.14159265f * fc / PS_SR;
+        qd = 2.0f - 1.9f * res;
+        hp = x - v->lp - qd * v->bp;
+        v->bp += f * hp;
+        v->lp += f * v->bp;
+        y = v->lp * (1.4f + 1.2f * res + 0.8f * v->acc);
+        y = y / (1.0f + fm_fabsf(y));
+        *l += y * v->amp;
+        *r += y * v->amp;
+        return;
     }
     if (hs_pb[1] > 0.01f) {
         float si = inc * (1.0f + 3.0f * hs_pb[1]);
@@ -3445,7 +3467,7 @@ void ps_render(float *outl, float *outr, uint32_t n)
                     bp.dep = cf.lb_dep, bp.inc = cf.lb_inc, bp.am = cf.lb_am;
     #if ROCKET_HITIGER   /* (LINE 2's level riding the story's slow wave) */
                 send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f * fm_clampf(1.0f + 0.9f * (float)par[P_ST_DEPTH] / 100.0f *
-                                  (ht_story_c() - 0.5f), 0.2f, 1.6f), dt, &ll, &lr) * lg *
+                                  (ht_story_cv - 0.5f), 0.2f, 1.6f), dt, &ll, &lr) * lg *
 #else
                 send += lb_render(&bp, (float)par[P_LB_LEVEL] / 70.0f, dt, &ll, &lr) * lg *
 #endif
@@ -3457,18 +3479,14 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #if ROCKET_HITIGER
             {   /* ACID's riff and the keys' synth on the line's track, the shouts on the percussion's */
                 float al = 0.0f, ar = 0.0f, pl = 0.0f, pr = 0.0f, sv, lv, ag;
-                int inst = par[P_PL_INST], gi;
-                for (gi = 0; gi < 3; gi++) {   /* AGE: out over seconds, back in a third of one */
-                    float tv = par[P_ST_AGE] ? ht_agev[gi] : 0.0f;
-                    ht_ages[gi] += (tv - ht_ages[gi]) * (tv > ht_ages[gi] ? 0.00002f : 0.0002f);
-                }
+                int inst = par[P_PL_INST];
                 ag = 1.0f - 0.85f * ht_ages[2];   /* (the line, and LINE 2, resting: into the echo, fading) */
                 send += 0.6f * (ll + lr) * ht_ages[2];
                 ll *= ag;
                 lr *= ag;
                 hs_ctrl();
                 hs_render(&hs_riff, fm_clampf((float)par[P_AC_CUT] / 100.0f + ht_xy_cut + 0.4f * (float)par[P_ST_DEPTH] / 100.0f *
-                                              (ht_story_c() - 0.3f), 0.0f, 1.0f),
+                                              (ht_story_cv - 0.3f), 0.0f, 1.0f),
                           (float)par[P_AC_RES] / 100.0f, 0.55f, 1.0f, &al, &ar);
                 lv = (float)par[P_AC_LEVEL] / 100.0f * 0.6f * pg[PART_LINE];
                 send += 0.5f * (al + ar) * lv * (0.15f + 0.85f * (float)par[P_AC_SPLASH] / 100.0f + 1.5f * ht_ages[1]);
