@@ -1683,7 +1683,8 @@ static void bass_note(const world_t *w, uint32_t span, int turn)   /* the bass s
  * 8 bars on E, 8 on F#, a fourth up (A) through the build before a drop, walking (D, Eb, F#, G, F) through the break,
  * where the kick is out and the bass stays; low in the hard parts, an octave up between; a stab on each beat's last
  * sixteenth; the kick's fills at a phrase's end (dotted, eighths, stumbling, half); and acid splashes over it. */
-static const int8_t HT_PROG[5][4] = {{0, 0, 0, 0}, {0, 2, 0, 2}, {0, 3, 5, 3}, {0, -2, -4, -2}, {0, 1, 0, -1}};   /* 8 bars each */
+/* the roots, 4 bars each (a 16-bar cycle); E-F#-F as the track's bass has it: 8 bars on E, 4 on F#, 4 on F */
+static const int8_t HT_PROG[5][4] = {{0, 0, 0, 0}, {0, 0, 2, 1}, {0, 0, 3, 5}, {0, 0, -2, -4}, {0, 1, 0, -1}};
 static const int8_t HT_WALK[8] = {-2, -1, -2, 2, -1, 0, 3, 1};    /* the break's, 4 bars each */
 static int ht_prog(uint32_t rb)        /* the semitones over the root now (PROG) */
 {
@@ -1694,7 +1695,7 @@ static int ht_prog(uint32_t rb)        /* the semitones over the root now (PROG)
         return 5;
     if (s.sec == SEC_BREAK)
         return HT_WALK[(s.sec_bar / 4u) % 8u];
-    return HT_PROG[k][(rb / 8u) % 4u];
+    return HT_PROG[k][(rb / 4u) % 4u];
 }
 static int ht_oct(uint32_t rb)        /* as the track: E2 in the grooves, an octave down (E1) through the peaks */
 {

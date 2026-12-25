@@ -65,7 +65,7 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
                                                               * often a phrase turns to the other; the line's and the
                                                               * riff's Density and Mutate, less or more (50: as theirs) */
 #if ROCKET_HITIGER
-       P_HT_PROG, P_HT_TURN, P_HT_OCT, P_HT_STAB,            /* HITIGER: the roots' progression (OFF, E-F#, E-G-A, E-D-C,
+       P_HT_PROG, P_HT_TURN, P_HT_OCT, P_HT_STAB,            /* HITIGER: the roots' progression (OFF, E-F#-F, E-G-A, E-D-C,
                                                               * CHROMA), the bass turning on the beats (a semitone up
                                                               * before the kick; over 50, a melody of its own), its
                                                               * octave (LOW, HIGH, by the phrases), the stab before the
