@@ -260,7 +260,7 @@ static const ps_param_t PAR[P_NPARAMS] = {
     {"INSTR", 0, 5, 1}, {"PRESET", 0, 7, 0}, {"GLIDE", 0, 100, 20}, {"LEVEL", 0, 100, 70},
     {"WAVE", 0, 100, 50}, {"DETUNE", 0, 100, 65}, {"FOLD", 0, 100, 50}, {"DRIVE", 0, 100, 40},
     {"CUTOFF", 0, 100, 70}, {"RESO", 0, 100, 30}, {"ENV", 0, 100, 35}, {"DECAY", 0, 100, 50},
-    {"SHOUT", 0, 7, 6}, {"EVERY", 0, 3, 2}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
+    {"SOUND", 0, 6, 5}, {"EVERY", 0, 4, 3}, {"LEVEL", 0, 100, 70}, {"PITCH", 0, 24, 12},
     {"X", 0, 100, 50}, {"Y", 0, 100, 50}, {"MODE", 0, 3, 0}, {"AMOUNT", 0, 100, 0},
     {"AGE", 0, 3, 2}, {"DEPTH", 0, 100, 60}, {"ARC", 0, 3, 1}, {"MELODY", 0, 100, 60},
 #endif
@@ -879,7 +879,12 @@ void ps_fill(void) { cmd_post((uint32_t)CMD_FILL << 16); }
 void ps_half(int on) { cmd_post((uint32_t)CMD_HALF << 16 | (uint32_t)(on != 0) << 5); }
 void ps_gap(void) { cmd_post((uint32_t)CMD_GAP << 16); }
 void ps_rec(int on) { cmd_post((uint32_t)CMD_REC << 16 | (uint32_t)(on != 0)); }
+#if ROCKET_HITIGER
+static uint32_t ht_take_n;
+int ps_take(void) { return take.n + (int)ht_take_n; }
+#else
 int ps_take(void) { return take.n; }
+#endif
 int ps_rec_state(void) { return take.rec ? 2 : take.arm ? 1 : 0; }
 int ps_rec_bar(int *of)
 {
@@ -933,8 +938,12 @@ static void cmd_do(uint32_t c)         /* (render, as a block begins) */
         break;
     case CMD_REC:                      /* 1 (a tap): armed, from the next bar (armed: not; taking: it ends with the
                                         * bar, the loop so long); 0 (held): the loop gone */
-        if (!(c & 1u))
+        if (!(c & 1u)) {
             take.n = take.arm = take.rec = 0;
+#if ROCKET_HITIGER
+            ht_take_n = 0;
+#endif
+        }
         else if (take.rec)
             take_close();
         else
@@ -1427,6 +1436,7 @@ static void build_step(uint32_t t, uint32_t beat)
 #if ROCKET_HITIGER
 static void ht_shout_go(int prog, int semis);
 static int ht_shout_beat(uint32_t rb, uint32_t beat);
+static int ht_auto_prog(void);
 #endif
 static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar, uint32_t rb, int fill)
 {
@@ -1484,7 +1494,7 @@ static void perc_step(const world_t *w, uint32_t t, uint32_t beat, uint32_t bar,
     if (six == 0u && (half_build() ? beat == 2u : beat == 1u || beat == 3u) && bar >= 16u && s.out != 3u) {
 #if ROCKET_HITIGER
         if (ht_shout_beat(rb, beat))   /* VOICE: a shout in the clap's place */
-            ht_shout_go(par[P_VO_SHOUT], 0);
+            ht_shout_go(ht_auto_prog(), 0);
         else
 #endif
         {
@@ -1865,19 +1875,66 @@ static void hs_trig(hs_t *v, float hz, float acc, int slide)
     }
     v->on = v->gate = 1;
 }
-static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI note, by what PLAY plays */
+/* the notes' loop (REC, as the events' keys have it: tapped, from the next bar, up to four bars, REC again to close;
+ * held, gone): what the keys play on the synth or the VOICE track, each note where it fell, again each time round */
+#define HT_TAKE_N 160u
+static struct { int16_t pos; uint8_t note, vel, on, inst; } ht_take[HT_TAKE_N];
+static uint32_t ht_take_n, ht_take_start = 0xFFFFFFFFu;
+static void ht_note_play(int inst, int note, int vel, int on);
+static void ht_note_do(int note, int vel, int on)   /* (render) a key or a MIDI note, live: played, and taken */
 {
     int inst = par[P_PL_INST];
+    if (take.rec && inst >= 1 && inst != 4) {
+        int32_t pos = (int32_t)(s.tick - take.start);
+        if (take.start != ht_take_start) {
+            ht_take_n = 0;
+            ht_take_start = take.start;
+        }
+        if (pos >= 0 && ht_take_n < HT_TAKE_N) {
+            ht_take[ht_take_n].pos = (int16_t)pos;
+            ht_take[ht_take_n].note = (uint8_t)note;
+            ht_take[ht_take_n].vel = (uint8_t)vel;
+            ht_take[ht_take_n].on = (uint8_t)on;
+            ht_take[ht_take_n].inst = (uint8_t)inst;
+            ht_take_n++;
+        }
+    }
+    ht_note_play(inst, note, vel, on);
+}
+static void ht_take_step(void)         /* (each tick) the notes' loop: cleared with a new take, played round */
+{
+    uint32_t i;
+    int32_t pos;
+    if (take.rec && take.start != ht_take_start) {
+        ht_take_n = 0;
+        ht_take_start = take.start;
+    }
+    if (take.rec || !take.len || !ht_take_n)
+        return;
+    pos = (int32_t)((s.tick - take.start) % take.len);
+    for (i = 0; i < ht_take_n; i++)
+        if (ht_take[i].pos == pos)
+            ht_note_play(ht_take[i].inst, ht_take[i].note, ht_take[i].vel, ht_take[i].on);
+}
+static int ht_auto_prog(void)          /* SOUND, as the auto shouts take it: the five, KIT's mix, MINE */
+{
+    int v = clampi(par[P_VO_SHOUT], 0, 6);
+    return v == 5 ? 6 : v == 6 ? 7 : v + 1;
+}
+static void ht_note_play(int inst, int note, int vel, int on)
+{
     if (inst == 4) {                   /* BASS: the key the track's root (its pitch class over E) */
         if (on)
             ht_live_root = ((note - 52) % 12 + 12) % 12 > 6 ? ((note - 52) % 12 + 12) % 12 - 12 : ((note - 52) % 12 + 12) % 12;
         return;
     }
-    if (inst == 5) {                   /* VOICE: a shout, its pitch the key's */
-        if (on)
-        {
-            int k = (note % 12) % (ht_vox_ok() ? 6 : 5);   /* (the keys: the five shouts, and the player's own) */
-            ht_shout_go(k == 5 ? 7 : k + 1, note - 60);
+    if (inst == 5) {                   /* VOICE: the shouts' track, played as notes */
+        if (on) {
+            if (par[P_VO_SHOUT] == 5) {   /* KIT: each key its own sound (the octave its pitch) */
+                int k = (note % 12) % (ht_vox_ok() ? 6 : 5);
+                ht_shout_go(k == 5 ? 7 : k + 1, (note / 12 - 5) * 12);
+            } else                     /* one sound, the keys its pitch */
+                ht_shout_go(ht_auto_prog(), note - 60);
         }
         return;
     }
@@ -2023,6 +2080,7 @@ static void step(const world_t *w)     /* a tick begins: what strikes on it */
 #if ROCKET_HITIGER
     ht_acid_step(rb, beat, t);
     ht_arp_step(beat, t);
+    ht_take_step();
 #endif
     if (t == 0u && beat == 0u && rb % 8u == 0u && groove) {   /* a phrase: the bass's shape, now and then another */
         uint32_t r = rnd() % 100u;
@@ -2373,9 +2431,9 @@ static void hs_ctrl(void)              /* the pairs' amounts, every 32 samples: 
     int k;
     if (n++ % 32u)
         return;
-    for (k = 0; k < 5; k++) {          /* AGE: out over seconds, back in a third of one */
+    for (k = 0; k < 5; k++) {          /* AGE: out over seconds, back quickly but faded in */
         float tv = par[P_ST_AGE] ? ht_agev[k] : 0.0f;
-        ht_ages[k] += (tv - ht_ages[k]) * (tv > ht_ages[k] ? 0.00064f : 0.0064f);
+        ht_ages[k] += (tv - ht_ages[k]) * (tv > ht_ages[k] ? 0.00064f : 0.0012f);   /* (back: a fade-in, ~0.6 s) */
     }
     for (k = 0; k < 4; k++) {
         int v = par[P[k]];
@@ -2650,8 +2708,8 @@ static float ht_shout_synth(void)      /* a sample of it (mono) */
 }
 static int ht_shout_beat(uint32_t rb, uint32_t beat)   /* (perc_step) the clap's beat a shout's? */
 {
-    int every = clampi(par[P_VO_EVERY], 0, 3);
-    if (par[P_VO_SHOUT] <= 0 || par[P_VO_LEVEL] <= 0 || (beat != 1u && beat != 3u))
+    int every = clampi(par[P_VO_EVERY], 0, 4) - 1;   /* (EVERY: OFF, 2 AND 4, 1, 2, 4 bars) */
+    if (every < 0 || par[P_VO_LEVEL] <= 0 || (beat != 1u && beat != 3u))
         return 0;
     if (every == 0)
         return 1;
@@ -3390,6 +3448,9 @@ void ps_render(float *outl, float *outr, uint32_t n)
         s.kf = KF_NONE;
         ev.pending = 0;                /* (keys pressed while resting are not thrown in a heap) */
         take.n = take.arm = take.rec = 0;   /* (the keys' loop gone) */
+#if ROCKET_HITIGER
+        ht_take_n = 0;
+#endif
         stage = 0;
         ag_reset();
     }
@@ -3584,7 +3645,7 @@ void ps_render(float *outl, float *outr, uint32_t n)
                 lv *= 1.0f - 0.85f * ht_ages[0];
                 ll += pl * lv;
                 lr += pr * lv;
-                sv = ht_shout() * (float)par[P_VO_LEVEL] / 100.0f * 0.9f * pg[PART_PERC];
+                sv = ht_shout() * (float)par[P_VO_LEVEL] / 100.0f * 0.9f;   /* (the VOICE track: its own level) */
                 ll += sv;
                 lr += sv;
                 send += 0.35f * sv;

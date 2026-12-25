@@ -82,8 +82,10 @@ enum { P_ENERGY, P_DETAIL, P_DARK, P_DRIFT,                  /* MAIN: the macros
                                                               * driven, right crushed) */
        P_SY_CUT, P_SY_RES, P_SY_ENV, P_SY_DECAY,             /* FILTER: the keys' synth's cutoff, resonance, ENV (left the
                                                               * filter's envelope, right the pitch's: a zap), the decay */
-       P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH,       /* VOICE: the shout in the clap's place (OFF, AUM, EEE-AAA,
-                                                              * RAAA, TAAA, HA-HA, MIX), how often, its level, its pitch */
+       P_VO_SHOUT, P_VO_EVERY, P_VO_LEVEL, P_VO_PITCH,       /* VOICE, the shouts' own track: SOUND (AUM, EEE-AAA, RAAA,
+                                                              * TAAA, HA-HA, KIT: a sound a key, MINE), EVERY (the auto
+                                                              * shout in the clap's place: OFF, 2 AND 4, 1, 2, 4 bars),
+                                                              * its level, its pitch */
        P_XY_X, P_XY_Y, P_XY_MODE, P_XY_AMT,                  /* XY: the pad (the phone's, or these knobs): X, Y, its mode
                                                               * (FILTER, QUAD, PITCH, BUILD), how much */
        P_ST_AGE, P_ST_DEPTH, P_ST_ARC, P_ST_MELODY,          /* STORY: AGE (a part whose knobs rest this many bars sinks
