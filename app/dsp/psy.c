@@ -1157,7 +1157,11 @@ int ps_line_range(void) { return ln_range(&W[world]) + 8; }   /* (+2 below the r
 void ps_init(void)
 {
     int k;
+#if ROCKET_PUMA
+    want_world = world = 0;            /* (PUMA: the first song first: the anthem) */
+#else
     want_world = world = 2;            /* COLD SIGNAL */
+#endif
     grit_init();
     tanh_init();
     morph_wait = 0;
