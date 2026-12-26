@@ -272,6 +272,20 @@ static uint32_t puma_len(const puma_song_t *ps)
     return l > PUMA_STEPS ? PUMA_STEPS : l;
 }
 static uint8_t puma_lead;              /* this phrase the song is the line */
+static int puma_cut_ok(void)           /* the bar about to begin: may the song's melody be broken off there? Its end, or a
+                                        * bar the composer marked (||); always, if the line is not singing it */
+{
+    const puma_song_t *ps = puma_song();
+    uint32_t l, bars, mb;
+    if (!ps || !puma_lead || !ln.playing)
+        return 1;
+    l = puma_len(ps);
+    bars = (l + 15u) / 16u;
+    if (bars <= 1u)
+        return 1;
+    mb = (ln.rb + 1u) % bars;
+    return mb == 0u || (ps->res[0] && mb == ps->res[0]) || (ps->res[1] && mb == ps->res[1]);
+}
 #endif
 static int ln_jump_note(const world_t *w, uint32_t rj, uint32_t rd, int shape)   /* a jump off the pedal (Jump: how
                                                    * far; a jump's octave over the riff's top) */

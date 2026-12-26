@@ -108,7 +108,8 @@ static const folk_t FOLK[FOLK_N] = {
  * PUMA_SONGS, each bound to a world (its arrangement: the world's sound and groove), in its own key and scale (the bass,
  * the line, the arps and the riff take them up) and a way: LEAD the song as the line, RIFF its first bar (up to 8
  * sixteenths) as the riff, BOTH 8 bars of each. A song's steps are sixteenths: semitones from its tonic, PUMA_REST a rest,
- * PUMA_TIE the note before held on. The screen names a world by its song */
+ * PUMA_TIE the note before held on. res[0], res[1]: the bars where the song may be broken off (a verse's end, the chorus's
+ * start: the composer's ||), besides its end; 0 none. The screen names a world by its song */
 #include "puma_cfg.h"
 #if ROCKET_PUMA
 #define PUMA_SONGS 8u
@@ -308,6 +309,9 @@ static volatile float ext_bpm;         /* a MIDI clock's tempo (0: the world's) 
 static volatile float auto_bpm;        /* AUTO PLAY's tempo (0: the world's), its root (0: the world's), and the world */
 static volatile int auto_root;         /* and the root it takes as a drop's bar begins (1 + world, the root << 8; 0: none) */
 static volatile uint32_t stage;
+#if ROCKET_PUMA
+static volatile uint32_t puma_wait;    /* a world staged: its build waits for the melody's end (or a break written in it) */
+#endif
 static int world, playing;
 
 typedef struct {
@@ -1197,7 +1201,7 @@ void ps_world(int w)
     if (playing) {
         stage = 1u + (unsigned)w % PS_NWORLD + (1u << 30);
         if (s.sec != SEC_BUILD)
-            build_n++;
+            puma_wait = 1u;            /* (its build when the song's melody may be broken off: its end, or a || ) */
         return;
     }
 #endif
@@ -3475,6 +3479,17 @@ void ps_render(float *outl, float *outr, uint32_t n)
         }
         if (playing) {
             if (s.next <= 0.0f) {                  /* a tick begins on this sample */
+#if ROCKET_PUMA
+                if (s.tick % TPBAR == 0u && puma_wait) {   /* the staged world's build: as the melody may end */
+                    static uint32_t waited;
+                    if (s.sec == SEC_BUILD || puma_cut_ok() || ++waited > 32u) {
+                        if (s.sec != SEC_BUILD)
+                            build_n++;
+                        puma_wait = 0;
+                        waited = 0;
+                    }
+                }
+#endif
                 if (s.tick % TPBAR == 0u && stage && (drop_next() || stage >> 31)) {   /* AUTO PLAY's next world and
                                                                                         * root, together, and two turns
                                                                                         * of the kit */
