@@ -65,8 +65,13 @@ def parse(path):
         tonic_name, mode = s['key'].split()
         tonic = NAMES[tonic_name[0]] + (1 if tonic_name[1:] == '#' else -1 if tonic_name[1:] == 'b' else 0)
         ref = tonic                                  # (the steps from the song's tonic; the firmware takes its key)
-        steps = []
-        for tok in expand(s['melody']).replace('|', ' ').split():
+        steps, marks = [], []
+        for tok in expand(s['melody']).replace('||', ' BRK ').replace('|', ' ').split():
+            if tok == 'BRK':               # (a bar where the song may be broken off: a verse's end, the chorus)
+                b = (len(steps) + 15) // 16
+                if 0 < b < 256 and b not in marks and len(marks) < 2:
+                    marks.append(b)
+                continue
             if tok.startswith('[M:'):
                 continue
             note, dur = tok.split('/')
@@ -81,7 +86,7 @@ def parse(path):
                 n -= 12
             steps += [n] + [TIE] * (d - 1)
         out.append({'name': s['name'], 'world': WORLDS.index(s['world']), 'mode': MODES[s['mode']], 'steps': steps[:STEPS],
-                    'key': tonic % 12, 'scale': SCALES[mode]})
+                    'key': tonic % 12, 'scale': SCALES[mode], 'marks': marks + [0] * (2 - len(marks))})
     return out
 
 
@@ -91,7 +96,7 @@ def block(songs, bpm=BPM):
         if k < len(songs):
             s = songs[k]
             st = s['steps'] + [REST] * (STEPS - len(s['steps']))
-            b += s['name'].encode('ascii')[:15].ljust(16, b'\0') + struct.pack('<BBBBBBBB', s['world'], s['mode'], len(s['steps']) & 255, len(s['steps']) >> 8, s['key'], s['scale'], 0, 0)
+            b += s['name'].encode('ascii')[:15].ljust(16, b'\0') + struct.pack('<BBBBBBBB', s['world'], s['mode'], len(s['steps']) & 255, len(s['steps']) >> 8, s['key'], s['scale'], *s.get('marks', [0, 0]))
             b += struct.pack('<%db' % STEPS, *st)
         else:
             b += b'\0' * (16 + 8 + STEPS)
