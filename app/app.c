@@ -168,7 +168,11 @@ static void settings_defaults(void)
 {
     int p;
     set.magic = SET_MAGIC;
+#if ROCKET_PUMA
+    set.world = 0;                       /* (PUMA: the first song first: the anthem) */
+#else
     set.world = 2;                       /* COLD SIGNAL */
+#endif
     set.lights = 1;
     set.flags = 0;
 #if ROCKET_HITIGER || ROCKET_R10
