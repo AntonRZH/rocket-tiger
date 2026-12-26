@@ -1134,6 +1134,38 @@ static void key_up(int k)
 /* MIDI in (always), from USB and the TRS jack: a note throws an event as its key
  * would (folded by octaves into the keys' F3..G5); start, continue and stop play and rest (start from the top); a
  * clock's tempo is followed (its beats' length, smoothed) until the clock stops for half a second */
+/* FM1 Pocket's MIXER, on MIDI channel 16 (any build): 20..25 the tracks' levels (KICK BASS PERC EVENTS ATMOS LINE), 26
+ * LINE 2's; 30..35 their mutes (64 and up muted); 40..45 their sends into the echo (the ones that have one); 50..53 the
+ * echo's level, feedback, tone, time; 60 the tempo moved (-20 .. +20 BPM) */
+static void mix_par(int p, int v)
+{
+    const ps_param_t *pi = ps_param(p);
+    int val = clamp(pi->lo + (v * (pi->hi - pi->lo + 1)) / 128, pi->lo, pi->hi);
+    if (set.par[p] == val)
+        return;
+    set.par[p] = (int16_t)val;
+    ps_set(p, val);
+}
+static void mix_cc(int cc, int v)
+{
+    static const int8_t ECHO[4] = {P_ECHO_LEVEL, P_ECHO_FB, P_ECHO_TONE, P_ECHO_TIME};
+    if (cc >= 20 && cc < 20 + NTRACK)
+        mix_par(TRACK_LEVEL[cc - 20], v);
+    else if (cc == 26)
+        mix_par(P_LB_LEVEL, v);
+    else if (cc >= 30 && cc < 30 + NTRACK) {
+        int pt = TRACK_PART[cc - 30], mu = pf.muted >> pt & 1u;
+        if ((v >= 64) != mu) {
+            ps_mute(pt);
+            pf.muted ^= (uint8_t)(1u << pt);
+        }
+    } else if (cc >= 40 && cc < 40 + NTRACK && TRACK_SEND[cc - 40] >= 0)
+        mix_par(TRACK_SEND[cc - 40], v);
+    else if (cc >= 50 && cc < 54)
+        mix_par(ECHO[cc - 50], v);
+    else if (cc == 60)
+        mix_par(P_TEMPO, v);
+}
 #if ROCKET_HITIGER
 /* the phone's controllers (FM1 Pocket's profile for HITIGER): 12 X, 13 Y, 14 the XY's mode, 15 the finger on it; 74 and
  * 71 the keys' synth's cutoff and resonance, 1 its WAVE (FM to the right), 73 its ENV; 16 and 17 ACID's cutoff and
@@ -1216,6 +1248,8 @@ static void midi_poll(void)
         } else if (st == 0xFCu) {        /* stop */
             boot_hold = 0;
             ps_play(0);
+        } else if (st == 0xBFu) {        /* channel 16: FM1 Pocket's MIXER */
+            mix_cc((int)d1, (int)d2);
 #if ROCKET_HITIGER
         } else if ((st & 0xF0u) == 0xB0u) {   /* a controller: the phone's XY pad and knobs */
             ht_cc((int)d1, (int)d2);
@@ -2199,6 +2233,8 @@ void app_ui_init(void)
 #endif
 #if ROCKET_HITIGER || ROCKET_R10
     ui.logo_layers = skip ? LOGO_FACE | LOGO_NAME : LOGO_FACE;   /* (FM1010010: no big letters, the name's band) */
+#elif ROCKET_PUMA
+    ui.logo_layers = LOGO_FACE;              /* (PUMA: the ornament alone, no name) */
 #else
     ui.logo_layers = skip ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
 #endif
@@ -2258,6 +2294,8 @@ void app_frame(void)
             uint32_t el = now - ui.logo_at,
 #if ROCKET_HITIGER || ROCKET_R10
                      want = el >= LOGO_STEP ? LOGO_FACE | LOGO_NAME : LOGO_FACE;
+#elif ROCKET_PUMA
+                     want = LOGO_FACE;
 #else
                      want = el >= 2u * LOGO_STEP ? LOGO_ALL : el >= LOGO_STEP ? LOGO_FACE | LOGO_CHARS : LOGO_FACE;
 #endif
