@@ -3366,12 +3366,12 @@ void ps_render(float *outl, float *outr, uint32_t n)
 #ifndef HT_SYNG
 #define HT_SYNG 1.5f
 #endif
-                    HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, 0.8f * HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,
+                    HT_SYNG * (float)par[P_PERC_LEVEL] / 80.0f, 0.4f * HT_SYNG * (float)par[P_EV_LEVEL] / 80.0f,   /* (EVENTS: half) */
                     0.82f * HT_SYNG * (float)par[P_LINE_LEVEL] / 70.0f,   /* (what squeals, a touch softer) */
 #elif ROCKET_R10   /* (the events quieter) */
-                    (float)par[P_PERC_LEVEL] / 80.0f, 0.55f * (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
-#else
-                    (float)par[P_PERC_LEVEL] / 80.0f, (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
+                    (float)par[P_PERC_LEVEL] / 80.0f, 0.275f * (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,   /* (EVENTS: half) */
+#else   /* (the events, the samples: half, from the start) */
+                    (float)par[P_PERC_LEVEL] / 80.0f, 0.5f * (float)par[P_EV_LEVEL] / 80.0f, (float)par[P_LINE_LEVEL] / 70.0f,
 #endif
                     (float)par[P_EV_ECHO] / 50.0f, 0.7f * (float)par[P_ECHO_LEVEL] / 50.0f};
     float *g = s.g, kick_g, bass_g, perc_g, ev_g, line_g, send_g, ret_g;
