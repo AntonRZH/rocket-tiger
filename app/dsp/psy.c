@@ -151,7 +151,7 @@ static const int8_t *puma_scale(const puma_song_t *ps)   /* a song's scale: mino
 #endif
 
 /* the eight worlds, slow and wet to fast and fine (notes/psytrance.md 6) */
-static const world_t W[PS_NWORLD] = {
+static world_t W[PS_NWORLD] = {          /* (in RAM: FM1 Pocket's GROOVE may rewrite them, groove_apply) */
     /* low and muffled, a soft stuttering bass, wet clicks, a thick murmur */
     {.name = "POLISSIA", .scale = SC_UA_DORIAN, .folk = 30, .songs = FB(F_PODOLIANOCHKA) | FB(F_ZOZULENKA), .bpm = 145, .root = 29, .gallop = 20, .off = 15, .bk = {25, 15, 30, 5, 10, 5, 10, 10, 15, 15, 5, 5}, .skip = 9,
      .turn = 35, .tk = {40, 30, 10, 10, 10},
@@ -217,6 +217,57 @@ static const world_t W[PS_NWORLD] = {
      .line = 0.8f, .line_dens = 0.55f, .line_oct = 36, .line_range = 12, .line_chrom = 20,
      .line_ratio = 3.0f, .line_index = 2.2f, .line_ms = 12, .line_gate = 0.4f},
 };
+
+/* FM1 Pocket's GROOVE: the worlds' numbers, rewritten in a built package by the app (hitech_bank.js's patchMarked), a
+ * block behind the marker RKGROOVE-WORLD01: for each world GR_NF values in GR's order, 0x7FFF where the world keeps
+ * its own. Put over W as the engine starts (groove_apply). Kinds: a byte, a signed byte, a whole number, a float as it
+ * is, a float in hundredths, the scale (0 Phrygian, 1 Ukrainian Dorian, 2 harmonic minor, 3 Phrygian dominant). */
+#define GR_NF 64u
+#define GR_KEEP 0x7FFF
+typedef struct { uint8_t magic[16]; uint16_t nf, nw; int16_t v[PS_NWORLD * GR_NF]; } groove_block_t;
+static const groove_block_t GROOVE_RAW __attribute__((used, aligned(4))) = {
+    {'R', 'K', 'G', 'R', 'O', 'O', 'V', 'E', '-', 'W', 'O', 'R', 'L', 'D', '0', '1'}, GR_NF, PS_NWORLD,
+    {[0 ... PS_NWORLD * GR_NF - 1] = GR_KEEP}};
+static const groove_block_t *volatile groove_p = &GROOVE_RAW;   /* (read at run time, never folded at build time) */
+enum { GT_U8, GT_I8, GT_INT, GT_F1, GT_F100, GT_SCALE };
+typedef struct { uint16_t off; uint8_t t; } gf_t;
+#define GF(f, t) {(uint16_t)__builtin_offsetof(world_t, f), t}
+#define GFA(f, i) {(uint16_t)(__builtin_offsetof(world_t, f) + (i)), GT_U8}
+static const gf_t GR[] = {
+    GF(bpm, GT_F1), GF(root, GT_INT), GF(trip, GT_U8), GF(gallop, GT_U8), GF(off, GT_U8),
+    GFA(bk, 0), GFA(bk, 1), GFA(bk, 2), GFA(bk, 3), GFA(bk, 4), GFA(bk, 5), GFA(bk, 6), GFA(bk, 7), GFA(bk, 8), GFA(bk, 9), GFA(bk, 10), GFA(bk, 11),
+    GF(turn, GT_U8), GFA(tk, 0), GFA(tk, 1), GFA(tk, 2), GFA(tk, 3), GFA(tk, 4), GF(skip, GT_U8), GF(jump, GT_U8),
+    GF(ratio, GT_F100), GF(index, GT_F100), GF(index_ms, GT_F1), GF(floor, GT_F100), GF(gate, GT_F100), GF(drive, GT_F100),
+    GF(kick_len, GT_F100), GF(kick_bright, GT_F100),
+    GF(hat_ms, GT_F1), GF(open_ms, GT_F1), GF(hat_hp, GT_F100), GF(clap_hz, GT_F1), GF(ride, GT_U8),
+    GF(ev_density, GT_U8), GF(ev_low, GT_U8), GF(ev_mid, GT_U8), GF(ev_runs, GT_U8), GF(atmos, GT_F100), GF(brk, GT_U8),
+    GF(line, GT_F100), GF(line_dens, GT_F100), GF(line_oct, GT_I8), GF(line_range, GT_U8), GF(line_chrom, GT_U8), GF(line_slide, GT_U8),
+    GF(line_ratio, GT_F100), GF(line_index, GT_F100), GF(line_ms, GT_F1), GF(line_gate, GT_F100), GF(line_wah, GT_F100),
+    GF(folk, GT_U8), GF(songs, GT_U8), GF(scale, GT_SCALE)};
+_Static_assert(sizeof GR / sizeof GR[0] <= GR_NF, "GROOVE's fields");
+static void groove_apply(void)
+{
+    const groove_block_t *b = groove_p;
+    uint32_t w, f;
+    if (b->nf != GR_NF || b->nw != PS_NWORLD) return;
+    for (w = 0; w < PS_NWORLD; w++)
+        for (f = 0; f < sizeof GR / sizeof GR[0]; f++) {
+            int v = b->v[w * GR_NF + f];
+            uint8_t *p = (uint8_t *)&W[w] + GR[f].off;
+            if (v == GR_KEEP) continue;
+            switch (GR[f].t) {
+            case GT_U8: *p = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); break;
+            case GT_I8: *(int8_t *)p = (int8_t)(v < -127 ? -127 : v > 127 ? 127 : v); break;
+            case GT_INT: *(int *)(void *)p = v; break;
+            case GT_F1: *(float *)(void *)p = (float)v; break;
+            case GT_F100: *(float *)(void *)p = (float)v * 0.01f; break;
+            default: {
+                static const int8_t *const SCL[4] = {0, SC_UA_DORIAN, SC_HARM_MINOR, SC_PHRYG_DOM};
+                *(const int8_t **)(void *)p = SCL[v & 3];
+            }
+            }
+        }
+}
 
 const char *ps_world_name(int w)
 {
@@ -1157,6 +1208,7 @@ int ps_line_range(void) { return ln_range(&W[world]) + 8; }   /* (+2 below the r
 void ps_init(void)
 {
     int k;
+    groove_apply();
 #if ROCKET_PUMA
     want_world = world = 0;            /* (PUMA: the first song first: the anthem) */
 #else
